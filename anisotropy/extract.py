@@ -125,7 +125,7 @@ def extract(dataset, model_name, model=None, seed=0):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--datasets", nargs="+", default=["st_lucia", "nordland", "eynsham"])
-    ap.add_argument("--models", nargs="+", default=["dinov2g", "ijepa"])
+    ap.add_argument("--models", nargs="+", default=["dinov2g", "ijepa", "lejepa", "visreg"])
     a = ap.parse_args()
     for m in a.models:
         model = build(m)

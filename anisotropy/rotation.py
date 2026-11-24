@@ -134,7 +134,7 @@ def yaw(model_name):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--datasets", nargs="+", default=["st_lucia", "nordland"])
-    ap.add_argument("--models", nargs="+", default=["dinov2g", "ijepa"])
+    ap.add_argument("--models", nargs="+", default=["dinov2g", "ijepa", "lejepa", "visreg"])
     ap.add_argument("--spatial-only", action="store_true", help="recompute only the 0/90 deg spatial control")
     a = ap.parse_args()
     RES_DIR.mkdir(exist_ok=True)
