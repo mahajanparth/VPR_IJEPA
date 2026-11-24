@@ -164,6 +164,52 @@ def fig_segmentation(seg):
     plt.close(fig)
 
 
+MATCH_FAMILY = {"raw": BLUE, "global": ORANGE, "pair": AQUA}
+
+
+def best_pair_delta(res, kind):
+    """Shrinkage for pair_{kind} chosen by homography accuracy @10px over all pairs (stated in the caption)."""
+    ds = sorted({k.split("@")[1].split("_")[0] for k in res if k.startswith("pair@")}, key=float)
+    return max(ds, key=lambda d: res[f"pair@{d}_{kind}"]["all"]["h_acc"]["10"])
+
+
+def fig_matching(m):
+    res = m["results"]
+    de, dl = best_pair_delta(res, "whiten"), best_pair_delta(res, "whiten_l2")
+    lines = [("grid_oracle", "grid oracle", GRAY, ":"), ("superpoint_lightglue", "SuperPoint+LightGlue", "#0b0b0b", "-"),
+             ("raw", "raw (cos)", BLUE, "-"), ("global_whiten", "global whiten (euc)", ORANGE, "-"),
+             ("global_whiten_l2", "global whiten+L2 (cos)", ORANGE, "--"),
+             (f"pair@{de}_whiten", f"pair whiten δ={de} (euc)", AQUA, "-"),
+             (f"pair@{dl}_whiten_l2", f"pair whiten+L2 δ={dl} (cos)", AQUA, "--")]
+    ts = m["mma_thresholds_res_px"]
+    fig, axs = plt.subplots(1, 3, figsize=(15, 4.2), gridspec_kw={"width_ratios": [1, 1, 1.15]})
+    for ax, split, title in ((axs[0], "i", "Illumination"), (axs[1], "v", "Viewpoint")):
+        for key, label, c, ls in lines:
+            ax.plot(ts, [res[key][split]["mma"][f"{t:g}"] for t in ts], color=c, ls=ls, marker="o", ms=4, label=label)
+        ax.set_xscale("log", base=2)
+        ax.set_xticks(ts, [f"{t:g}" for t in ts])
+        ax.set_xlabel("threshold (px at 448², 14 = one patch)")
+        ax.set_ylim(0, 1.02)
+        ax.set_title(f"{title}: MMA", loc="left")
+    axs[0].set_ylabel("mean matching accuracy")
+    axs[1].legend(fontsize=7.5, loc="lower right")
+    names = [k for k in res if k != "grid_oracle"]
+    vals = [res[k]["all"]["n_correct"]["14"] for k in names]
+    cols = ["#0b0b0b" if k == "superpoint_lightglue" else MATCH_FAMILY[k.split("_")[0].split("@")[0]] for k in names]
+    y = np.arange(len(names))[::-1]
+    bars = axs[2].barh(y, vals, color=cols, height=0.7)
+    axs[2].bar_label(bars, fmt="%.0f", fontsize=7, color="#52514e", padding=2)
+    axs[2].set_yticks(y, names, fontsize=8)
+    axs[2].set_xlabel("correct matches per pair (≤ 14 px)")
+    axs[2].set_title("Correct matches (recall side)", loc="left")
+    axs[2].grid(axis="y", visible=False)
+    axs[2].set_axisbelow(True)
+    fig.suptitle("HPatches, DINOv2-G patch tokens, mutual-NN matching: raw vs whitened", x=0.01, ha="left")
+    fig.tight_layout()
+    fig.savefig(FIG / "F_matching.png", dpi=160)
+    plt.close(fig)
+
+
 def table(header, rows):
     s = "| " + " | ".join(header) + " |\n|" + "---|" * len(header) + "\n"
     return s + "".join("| " + " | ".join(str(c) for c in r) + " |\n" for r in rows)
@@ -267,6 +313,32 @@ def main():
         md.append(f"\nwhiten512 (PCA-whitened, top 512 dims, lr {seg['best_lr']['whiten512']:g}): "
                   f"{f(w5['miou'], 1)} mIoU / {f(w5['acc'], 1)} pixel acc on its own input.\n")
         md.append("\n![segmentation](figures/E_segmentation.png)\n")
+    match_path = RES_DIR / "matching_hpatches.json"
+    if match_path.exists():
+        mt = load(match_path.name)
+        fig_matching(mt)
+        c, res = mt["config"], mt["results"]
+        md.append("\n## F. Does whitening help correspondence matching? (HPatches, mutual NN)\n")
+        md.append(f"DINOv2-G final patch tokens at {c['res']}² (one keypoint per patch centre), {mt['n_sequences']} "
+                  "sequences (D2-Net split), 5 pairs each, mutual nearest neighbour, no ratio test. *global*: μ, W "
+                  f"fitted on {c['global_per_image']} tokens from every HPatches image (rank {mt['global_whiten_rank']}). "
+                  "*pair*: fitted on the pair's own 2×1024 tokens with shrinkage W = P(Λ + δ·mean λ)^-½. euc = "
+                  "Euclidean in whitened space (Mahalanobis); cos = after L2-normalization. MMA thresholds are px in "
+                  "the 448² frame of image 2 (14 = one patch). H acc = fraction of pairs whose MAGSAC homography "
+                  "has mean corner error below t px (original resolution); RANSAC threshold is half a patch for "
+                  "DINO, 3 px for SuperPoint+LightGlue. Grid oracle = best possible patch-level matcher. "
+                  f"Figure uses each pair variant's best δ by H<10 (euc δ={best_pair_delta(res, 'whiten')}, "
+                  f"L2 δ={best_pair_delta(res, 'whiten_l2')}).\n")
+        hdr = ["variant", "MMA@7 i", "MMA@7 v", "MMA@14 i", "MMA@14 v", "#matches", "#correct@14", "H<10 i", "H<10 v", "H<10", "H<20"]
+        rows = []
+        for k, r in res.items():
+            al = r["all"]
+            h = ["–"] * 4 if k == "grid_oracle" else [f(r["i"]["h_acc"]["10"], 2), f(r["v"]["h_acc"]["10"], 2)] + [
+                f(al["h_acc"][t], 2) for t in ("10", "20")]
+            rows.append([k, f(r["i"]["mma"]["7"]), f(r["v"]["mma"]["7"]), f(r["i"]["mma"]["14"]),
+                         f(r["v"]["mma"]["14"]), f(al["n_matches"], 0), f(al["n_correct"]["14"], 0)] + h)
+        md.append(table(hdr, rows))
+        md.append("\n![matching](figures/F_matching.png)\n")
     (RES_DIR / "results.md").write_text("\n".join(md))
     print("wrote", RES_DIR / "results.md")
 
