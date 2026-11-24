@@ -3,7 +3,11 @@
 dinov2g  : DINOv2 ViT-G/14. Returns `cls` [B,1536], final `patches` [B,256,1536] and the
            layer-31 value facet `value` [B,256,1536] (the AnyLoc descriptor, aggregated by VLAD later).
 ijepa    : I-JEPA ViT-H/14 (IN-1k, target encoder). Returns `patches` [B,256,1280] (no CLS token).
+lejepa,  : ViT-S/8 trained here from scratch with LeJEPA (SIGReg) / VISReg (anisotropy/ssl.py). The 224
+visreg     input is resized to 128 px (its training size) -> the same 16x16 grid. Returns `cls` [B,384]
+           and `patches` [B,256,384].
 """
+from functools import partial
 from pathlib import Path
 
 import timm
@@ -68,8 +72,27 @@ class IJEPA(torch.nn.Module):
         return {"patches": self.m.forward_features(x)}
 
 
+class SSLViT(torch.nn.Module):
+    def __init__(self, method):
+        super().__init__()
+        from anisotropy.ssl import GLOBAL, backbone
+        self.name, self.res = method, GLOBAL
+        self.m = backbone()
+        sd = torch.load(WEIGHTS / f"ssl_{method}.pth", map_location="cpu")["net"]
+        self.m.load_state_dict({k.removeprefix("backbone."): v for k, v in sd.items() if k.startswith("backbone.")},
+                               strict=True)
+        self.m.eval()
+
+    @torch.no_grad()
+    def forward(self, x):
+        x = F.interpolate(x.float(), size=(self.res, self.res), mode="bilinear", antialias=True).to(x.dtype)
+        t = self.m.forward_features(x)
+        return {"cls": t[:, 0], "patches": t[:, 1:]}
+
+
 def build(name):
-    return {"dinov2g": DinoV2G, "ijepa": IJEPA}[name]().cuda().half()
+    return {"dinov2g": DinoV2G, "ijepa": IJEPA, "lejepa": partial(SSLViT, "lejepa"),
+            "visreg": partial(SSLViT, "visreg")}[name]().cuda().half()
 
 
 def global_descriptors(feats):
