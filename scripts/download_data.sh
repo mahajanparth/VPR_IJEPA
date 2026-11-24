@@ -19,6 +19,16 @@ if [ ! -d data/ade20k/ADEChallengeData2016 ]; then
   rm data/ade20k/ADEChallengeData2016.zip
 fi
 
+# HPatches sequences for the whitening -> matching experiment. The original icvl.ee.ic.ac.uk host is gone;
+# this is the author's (vbalnt) Hugging Face mirror of the same release.
+if [ ! -d data/hpatches/hpatches-sequences-release ]; then
+  mkdir -p data/hpatches
+  curl -L -C - -o data/hpatches/hp.zip \
+    https://huggingface.co/datasets/vbalnt/hpatches/resolve/main/hpatches-sequences-release.zip
+  unzip -q data/hpatches/hp.zip -d data/hpatches
+  rm data/hpatches/hp.zip
+fi
+
 # DINOv2 ViT-G/14 is fetched by torch.hub on first use.
 IJEPA=weights/IN1K-vit.h.14-300e.pth.tar
 if [ ! -f weights/ijepa_vith14_target_encoder.pth ]; then
