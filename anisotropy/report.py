@@ -11,14 +11,18 @@ from anisotropy.rotation import RES_DIR  # noqa: E402
 
 FIG = RES_DIR / "figures"
 DATASETS = ["st_lucia", "nordland", "eynsham"]
-# Fixed categorical order (reference palette slots 1-3): colour = model family, dash = variant.
+# Fixed categorical order (reference palette slots 1-5): colour = model family, dash = variant.
 BLUE, ORANGE, AQUA, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8984"
+YELLOW, MAGENTA = "#eda100", "#e87ba4"  # slots 4-5: the ViT-S/8 trained here
 STYLE = {
     "DINOv2-CLS": (BLUE, "-"), "DINOv2-GeM": (BLUE, "--"), "DINOv2-mean": (BLUE, ":"),
     "AnyLoc-VLAD": (ORANGE, "-"), "IJEPA-mean": (AQUA, "-"), "IJEPA-GeM": (AQUA, "--"),
+    "LeJEPA-CLS": (YELLOW, "-"), "LeJEPA-mean": (YELLOW, ":"), "VISReg-CLS": (MAGENTA, "-"), "VISReg-mean": (MAGENTA, ":"),
 }
 ROT_KEYS = {"dinov2g": {"cls": "DINOv2-CLS", "gem": "DINOv2-GeM", "anyloc": "AnyLoc-VLAD"},
-            "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"}}
+            "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
+            "lejepa": {"cls": "LeJEPA-CLS", "mean": "LeJEPA-mean"},
+            "visreg": {"cls": "VISReg-CLS", "mean": "VISReg-mean"}}
 
 plt.rcParams.update({
     "figure.facecolor": "#fcfcfb", "axes.facecolor": "#fcfcfb", "axes.edgecolor": "#c3c2b7",
@@ -98,8 +102,9 @@ def fig_yaw(yaw):
 
 def fig_spatial(an, rot):
     rows = [("DINOv2-patch(final)", "dinov2g", "patches"), ("AnyLoc-patch(L31 value)", "dinov2g", "value"),
-            ("IJEPA-patch(final)", "ijepa", "patches")]
-    fig, axs = plt.subplots(len(rows), 3, figsize=(9, 8.5))
+            ("IJEPA-patch(final)", "ijepa", "patches"), ("LeJEPA-patch(final)", "lejepa", "patches"),
+            ("VISReg-patch(final)", "visreg", "patches")]
+    fig, axs = plt.subplots(len(rows), 3, figsize=(9, 2.85 * len(rows)))
     for i, (name, m, tok) in enumerate(rows):
         sp = rot[("st_lucia", m)]["spatial"][tok]
         maps = [("St Lucia, full frame", np.array(an["B_spatial"][name]["st_lucia"]["C"])),
@@ -230,7 +235,7 @@ def main():
     fig_yaw(yaw)
     fig_spatial(an, rot)
 
-    md = ["# Results: anisotropy & rotation invariance (DINOv2-G vs AnyLoc vs I-JEPA-H)\n"]
+    md = ["# Results: anisotropy & rotation invariance (DINOv2-G vs AnyLoc vs I-JEPA-H vs LeJEPA / VISReg ViT-S)\n"]
     md.append("## A. Global-descriptor anisotropy\n")
     md.append("mean_cos = mean cosine of random pairs >100 m apart (0 = isotropic). "
               "IsoScore@1024 after a shared random projection to 1024-d (1 = isotropic). "
@@ -258,7 +263,8 @@ def main():
     rows = [[name, d, f(r["horiz"]), f(r["vert"]), f(r["diag45"]), f(r["diag135"]), f(r["h_over_v"], 2)]
             for name, per in an["B_spatial"].items() for d, r in per.items()]
     tok_name = {("dinov2g", "patches"): "DINOv2-patch(final)", ("dinov2g", "value"): "AnyLoc-patch(L31 value)",
-                ("ijepa", "patches"): "IJEPA-patch(final)"}
+                ("ijepa", "patches"): "IJEPA-patch(final)", ("lejepa", "patches"): "LeJEPA-patch(final)",
+                ("visreg", "patches"): "VISReg-patch(final)"}
     for (d, m), r in rot.items():
         for tok, per in r["spatial"].items():
             for a in ("0", "90"):
