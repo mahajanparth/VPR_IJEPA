@@ -10,6 +10,15 @@ for d in st_lucia eynsham nordland; do
   rsync -a --info=progress2 "$SRC/$d/" "data/$d/"
 done
 
+# ADE20K (SceneParsing, 150 classes) for the whitening -> segmentation probe.
+if [ ! -d data/ade20k/ADEChallengeData2016 ]; then
+  mkdir -p data/ade20k
+  curl -L -C - -o data/ade20k/ADEChallengeData2016.zip \
+    http://data.csail.mit.edu/places/ADEchallenge/ADEChallengeData2016.zip
+  unzip -q data/ade20k/ADEChallengeData2016.zip -d data/ade20k
+  rm data/ade20k/ADEChallengeData2016.zip
+fi
+
 # DINOv2 ViT-G/14 is fetched by torch.hub on first use.
 IJEPA=weights/IN1K-vit.h.14-300e.pth.tar
 if [ ! -f weights/ijepa_vith14_target_encoder.pth ]; then
