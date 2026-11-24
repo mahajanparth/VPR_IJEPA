@@ -1,0 +1,66 @@
+"""Experiments A (embedding anisotropy), B (patch-grid spatial anisotropy), C (retrieval vs whitening).
+Writes results/analysis.json and results/spectra.npz."""
+import json
+
+import numpy as np
+import torch
+
+from anisotropy.data import load_dataset
+from anisotropy.extract import FEAT_DIR
+from anisotropy.metrics import anisotropy_report, directional_stats, gaussian_baseline, spatial_autocorr
+from anisotropy.retrieval import evaluate
+from anisotropy.rotation import FAR_M, RES_DIR
+
+DATASETS = ["st_lucia", "nordland", "eynsham"]
+MODELS = ["dinov2g", "ijepa"]
+N_TOKENS = 20_000
+# descriptor name used in the write-up -> (model file, key)
+GLOBAL_NAMES = {
+    "DINOv2-CLS": ("dinov2g", "cls"), "DINOv2-GeM": ("dinov2g", "gem"), "DINOv2-mean": ("dinov2g", "mean"),
+    "AnyLoc-VLAD": ("dinov2g", "anyloc"),
+    "IJEPA-mean": ("ijepa", "mean"), "IJEPA-GeM": ("ijepa", "gem"),
+}
+PATCH_NAMES = {
+    "DINOv2-patch(final)": ("dinov2g", "patches"), "AnyLoc-patch(L31 value)": ("dinov2g", "value"),
+    "IJEPA-patch(final)": ("ijepa", "patches"),
+}
+
+
+def main():
+    RES_DIR.mkdir(exist_ok=True)
+    out, spectra = {"A_global": {}, "A_patch": {}, "A_gaussian": {}, "B_spatial": {}, "C_retrieval": {}}, {}
+    for d in DATASETS:
+        ds = load_dataset(d)
+        utm = torch.from_numpy(np.concatenate([ds.db.utm, ds.q.utm]))
+        near = lambda i, j: (utm[i] - utm[j]).norm(dim=1) < FAR_M  # noqa: E731
+        pos = ds.positives()
+        blobs = {m: torch.load(FEAT_DIR / f"{d}_{m}.pt") for m in MODELS}
+        for name, (m, key) in GLOBAL_NAMES.items():
+            X = blobs[m]["globals"][key]
+            rep, ev = anisotropy_report(X, exclude=near)
+            out["A_global"].setdefault(name, {})[d] = rep
+            spectra[f"{d}/{name}"] = ev
+            n = blobs[m]["n_db"]
+            out["C_retrieval"].setdefault(name, {})[d] = evaluate(X[:n], X[n:], pos)
+            print(d, name, {k: round(float(v), 3) for k, v in rep.items()})
+        g = torch.Generator().manual_seed(0)
+        for name, (m, key) in PATCH_NAMES.items():
+            P = blobs[m][key]
+            tok = P.flatten(0, 1)
+            tok = tok[torch.randperm(len(tok), generator=g)[:N_TOKENS]]
+            rep, ev = anisotropy_report(tok)
+            out["A_patch"].setdefault(name, {})[d] = rep
+            spectra[f"{d}/{name}"] = ev
+            C = spatial_autocorr(P)
+            out["B_spatial"].setdefault(name, {})[d] = {"C": C.tolist(), **directional_stats(C.numpy())}
+        for dim in sorted({blobs[m]["globals"][k].shape[1] for m, k in GLOBAL_NAMES.values()} | {1024}):
+            if dim > 4 * len(utm):
+                continue  # Gram-matrix regime; Gaussian reference is uninformative there
+            rep, _ = anisotropy_report(gaussian_baseline(len(utm), dim))
+            out["A_gaussian"].setdefault(str(dim), {})[d] = rep
+    (RES_DIR / "analysis.json").write_text(json.dumps(out, indent=1, default=float))
+    np.savez(RES_DIR / "spectra.npz", **spectra)
+
+
+if __name__ == "__main__":
+    main()
