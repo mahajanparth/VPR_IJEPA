@@ -12,17 +12,20 @@ from anisotropy.retrieval import evaluate
 from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
-MODELS = ["dinov2g", "ijepa"]
+MODELS = ["dinov2g", "ijepa", "lejepa", "visreg"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
     "DINOv2-CLS": ("dinov2g", "cls"), "DINOv2-GeM": ("dinov2g", "gem"), "DINOv2-mean": ("dinov2g", "mean"),
     "AnyLoc-VLAD": ("dinov2g", "anyloc"),
     "IJEPA-mean": ("ijepa", "mean"), "IJEPA-GeM": ("ijepa", "gem"),
+    "LeJEPA-CLS": ("lejepa", "cls"), "LeJEPA-mean": ("lejepa", "mean"),
+    "VISReg-CLS": ("visreg", "cls"), "VISReg-mean": ("visreg", "mean"),
 }
 PATCH_NAMES = {
     "DINOv2-patch(final)": ("dinov2g", "patches"), "AnyLoc-patch(L31 value)": ("dinov2g", "value"),
     "IJEPA-patch(final)": ("ijepa", "patches"),
+    "LeJEPA-patch(final)": ("lejepa", "patches"), "VISReg-patch(final)": ("visreg", "patches"),
 }
 
 
