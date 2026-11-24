@@ -49,10 +49,21 @@ def encode(model, paths, angle, vlad, keep_patches=False):
         f = model(x)
         for k, v in describe(model, f, vlad).items():
             out.setdefault(k, []).append(v.half().cpu())
-        if keep_patches:
-            pt.append(f["patches"].half().cpu())
+        if keep_patches:  # final-layer tokens, plus AnyLoc's layer-31 value facet when present
+            pt.append({k: f[k].half().cpu() for k in ("patches", "value") if k in f})
     out = {k: torch.cat(v) for k, v in out.items()}
-    return out, (torch.cat(pt) if keep_patches else None)
+    return out, ({k: torch.cat([p[k] for p in pt]) for k in pt[0]} if keep_patches else None)
+
+
+def spatial_control(model, sub_paths):
+    """Spatial autocorrelation of each token type at 0 and 90 deg: {token: {angle: stats}}."""
+    res = {}
+    for a in (0, 90):
+        _, toks = encode(model, sub_paths, a, None, keep_patches=True)
+        for k, t in toks.items():
+            C = spatial_autocorr(t)
+            res.setdefault(k, {})[str(a)] = {"C": C.tolist(), **directional_stats(C.numpy())}
+    return res
 
 
 def synthetic(dataset, model_name, model):
@@ -78,10 +89,7 @@ def synthetic(dataset, model_name, model):
             res["self_cos"].setdefault(k, []).append(c)
             res["self_cos_norm"].setdefault(k, []).append((c - base[k]) / (1 - base[k]))
             res["recall"].setdefault(k, []).append(recall_at_k(db[k], q[k], pos))
-    for a in (0, 90):
-        _, pt = encode(model, sub_paths, a, None, keep_patches=True)
-        C = spatial_autocorr(pt)
-        res["spatial"][str(a)] = {"C": C.tolist(), **directional_stats(C.numpy())}
+    res["spatial"] = spatial_control(model, sub_paths)
     return res
 
 
@@ -127,9 +135,23 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--datasets", nargs="+", default=["st_lucia", "nordland"])
     ap.add_argument("--models", nargs="+", default=["dinov2g", "ijepa"])
+    ap.add_argument("--spatial-only", action="store_true", help="recompute only the 0/90 deg spatial control")
     a = ap.parse_args()
     RES_DIR.mkdir(exist_ok=True)
     for m in a.models:
+        if a.spatial_only:
+            model = build(m)
+            for d in a.datasets:
+                path = RES_DIR / f"rotation_{d}_{m}.json"
+                r = json.loads(path.read_text())
+                blob = torch.load(FEAT_DIR / f"{d}_{m}.pt")
+                sub = [load_dataset(d).db.paths[i] for i in blob["patch_idx"].tolist()]
+                r["spatial"] = spatial_control(model, sub)
+                path.write_text(json.dumps(r, indent=1))
+                print(d, m, {k: {ang: round(v["h_over_v"], 2) for ang, v in s.items()} for k, s in r["spatial"].items()})
+            del model
+            torch.cuda.empty_cache()
+            continue
         (RES_DIR / f"yaw_{m}.json").write_text(json.dumps(yaw(m), indent=1))
         model = build(m)
         for d in a.datasets:
