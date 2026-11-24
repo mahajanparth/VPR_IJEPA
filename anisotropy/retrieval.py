@@ -18,8 +18,11 @@ def recall_at_k(db, q, positives, ks=KS):
     return hits
 
 
-def fit_whitening(db, dim=None, eps=1e-6):
-    """PCA-whitening on db [N,D]. Uses the Gram matrix when D > N (e.g. 49k-d VLAD)."""
+def fit_whitening(db, dim=None, eps=1e-6, shrink=0.0):
+    """PCA-whitening on db [N,D]. Uses the Gram matrix when D > N (e.g. 49k-d VLAD).
+
+    shrink > 0 regularizes a noisy covariance: W = P (Λ + shrink·mean(λ))^-1/2, so shrink -> inf
+    approaches plain centering (up to a global scale)."""
     x = db.float().cuda()
     mu = x.mean(0, keepdim=True)
     xc = x - mu
@@ -37,7 +40,7 @@ def fit_whitening(db, dim=None, eps=1e-6):
         evals, P = evals[keep], P[:, keep]
     if dim is not None:
         evals, P = evals[:dim], P[:, :dim]
-    W = P / torch.sqrt(evals + eps)[None]                     # [D,r]
+    W = P / torch.sqrt(evals + shrink * evals.mean() + eps)[None]  # [D,r]
     return mu, W
 
 
