@@ -1,0 +1,7 @@
+data/
+weights/
+features/
+.venv/
+__pycache__/
+*.pyc
+results/
