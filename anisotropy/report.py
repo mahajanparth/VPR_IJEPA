@@ -97,13 +97,13 @@ def fig_yaw(yaw):
 
 
 def fig_spatial(an, rot):
-    rows = [("DINOv2-patch(final)", "dinov2g"), ("AnyLoc-patch(L31 value)", None), ("IJEPA-patch(final)", "ijepa")]
+    rows = [("DINOv2-patch(final)", "dinov2g", "patches"), ("AnyLoc-patch(L31 value)", "dinov2g", "value"),
+            ("IJEPA-patch(final)", "ijepa", "patches")]
     fig, axs = plt.subplots(len(rows), 3, figsize=(9, 8.5))
-    for i, (name, m) in enumerate(rows):
-        maps = [("St Lucia, full frame", np.array(an["B_spatial"][name]["st_lucia"]["C"]))]
-        if m:
-            sp = rot[("st_lucia", m)]["spatial"]
-            maps += [("crop, 0 deg", np.array(sp["0"]["C"])), ("crop, rotated 90 deg", np.array(sp["90"]["C"]))]
+    for i, (name, m, tok) in enumerate(rows):
+        sp = rot[("st_lucia", m)]["spatial"][tok]
+        maps = [("St Lucia, full frame", np.array(an["B_spatial"][name]["st_lucia"]["C"])),
+                ("crop, 0 deg", np.array(sp["0"]["C"])), ("crop, rotated 90 deg", np.array(sp["90"]["C"]))]
         for j in range(3):
             ax = axs[i, j]
             ax.grid(False)
@@ -168,10 +168,14 @@ def main():
               "vary more slowly horizontally.\n")
     rows = [[name, d, f(r["horiz"]), f(r["vert"]), f(r["diag45"]), f(r["diag135"]), f(r["h_over_v"], 2)]
             for name, per in an["B_spatial"].items() for d, r in per.items()]
+    tok_name = {("dinov2g", "patches"): "DINOv2-patch(final)", ("dinov2g", "value"): "AnyLoc-patch(L31 value)",
+                ("ijepa", "patches"): "IJEPA-patch(final)"}
     for (d, m), r in rot.items():
-        for a in ("0", "90"):
-            s = r["spatial"][a]
-            rows.append([f"{m} crop rot{a}", d, f(s["horiz"]), f(s["vert"]), f(s["diag45"]), f(s["diag135"]), f(s["h_over_v"], 2)])
+        for tok, per in r["spatial"].items():
+            for a in ("0", "90"):
+                s = per[a]
+                rows.append([f"{tok_name[(m, tok)]} crop rot{a}", d, f(s["horiz"]), f(s["vert"]), f(s["diag45"]),
+                             f(s["diag135"]), f(s["h_over_v"], 2)])
     md.append(table(["tokens", "dataset", "horiz", "vert", "45°", "135°", "h/v"], rows))
     md.append("\n![spatial](figures/B_spatial.png)\n")
 
