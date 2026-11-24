@@ -121,6 +121,49 @@ def fig_spatial(an, rot):
     plt.close(fig)
 
 
+SEG_ROWS = ["raw", "whiten", "whiten_l2"]
+SEG_STYLE = {"raw": (BLUE, "-"), "whiten": (ORANGE, "-"), "whiten_l2": (ORANGE, "--"), "whiten512": (ORANGE, ":")}
+
+
+def fig_segmentation(seg):
+    """Cross-eval mIoU heatmap (head trained on row, fed column) + train-loss curves of the chosen heads."""
+    M = np.array([[seg["matrix"][h][v]["miou"] for v in SEG_ROWS] for h in SEG_ROWS])
+    fig, (a0, a1) = plt.subplots(1, 2, figsize=(11, 4), gridspec_kw={"width_ratios": [1, 1.25]})
+    a0.grid(False)
+    im = a0.imshow(M, cmap="Blues", vmin=0, vmax=max(M.max(), 1))
+    for i in range(3):
+        for j in range(3):
+            a0.text(j, i, f"{M[i, j]:.1f}", ha="center", va="center", fontsize=11,
+                    color="#fcfcfb" if M[i, j] > 0.6 * M.max() else "#0b0b0b")
+    a0.set_xticks(range(3), SEG_ROWS)
+    a0.set_yticks(range(3), SEG_ROWS)
+    a0.set_xlabel("input fed at test time")
+    a0.set_ylabel("head trained on")
+    a0.set_title("ADE20K val mIoU (%)", loc="left")
+    fig.colorbar(im, ax=a0, shrink=0.8)
+    ends = {}
+    for v, (c, ls) in SEG_STYLE.items():
+        y = seg["train_loss"][f"{v}@{seg['best_lr'][v]:g}"]
+        x = np.arange(1, len(y) + 1)
+        a1.plot(x, y, color=c, ls=ls, marker="o", ms=4, label=f"{v} (lr {seg['best_lr'][v]:g})")
+        ends[v] = y[-1]
+    gap = 0.05 * (a1.get_ylim()[1] - a1.get_ylim()[0])  # push apart end labels that would collide
+    prev = -np.inf
+    for v in sorted(ends, key=ends.get):
+        prev = max(ends[v], prev + gap)
+        a1.annotate(v, (x[-1], prev), xytext=(8, 0), textcoords="offset points", va="center", fontsize=8,
+                    color="#52514e")
+    a1.set_xlabel("epoch")
+    a1.set_ylabel("train cross-entropy")
+    a1.set_xlim(0.7, len(y) + 1.2)
+    a1.legend(fontsize=8)
+    a1.set_title("Training loss of the selected heads", loc="left")
+    fig.suptitle("Linear segmentation probe on DINOv2-G patch tokens: raw vs whitened", x=0.01, ha="left")
+    fig.tight_layout()
+    fig.savefig(FIG / "E_segmentation.png", dpi=160)
+    plt.close(fig)
+
+
 def table(header, rows):
     s = "| " + " | ".join(header) + " |\n|" + "---|" * len(header) + "\n"
     return s + "".join("| " + " | ".join(str(c) for c in r) + " |\n" for r in rows)
@@ -204,6 +247,26 @@ def main():
                         + [f(y["same_pano_cos_norm"][k].get(s, float("nan")), 2) for s in ("72", "144")])
     md.append(table(["descriptor", "R@1 0°", "R@1 72°", "R@1 144°", "same-pano norm-cos 72°", "same-pano norm-cos 144°"], rows))
     md.append("\n![yaw](figures/D_yaw.png)\n")
+    seg_path = RES_DIR / "segmentation_dinov2g.json"
+    if seg_path.exists():
+        seg = load(seg_path.name)
+        fig_segmentation(seg)
+        c = seg["config"]
+        md.append("\n## E. Does whitening destroy semantic information? (linear segmentation probe)\n")
+        md.append(f"Frozen DINOv2-G final patch tokens at {c['res']}x{c['res']} (squash), ADE20K "
+                  f"({seg['n_train']} train / {seg['n_val']} val, 150 classes). One linear 1x1 head (no BN) per "
+                  f"input transform, {c['epochs']} epochs, best lr per transform from a small grid. Whitening "
+                  f"(ZCA form, rank {seg['whiten_rank']}: LayerNorm tokens span one dim less) is fitted on "
+                  f"{c['whiten_images']}x{c['whiten_per_image']} train tokens. mIoU at the {c['res']}^2 label "
+                  "grid, not original resolution. Diagonal = information kept; off-diagonal = train/test "
+                  "mismatch.\n")
+        rows = [[f"{h} (lr {seg['best_lr'][h]:g})"] + [f(seg["matrix"][h][v]["miou"], 1) for v in SEG_ROWS]
+                + [f(seg["matrix"][h][h]["acc"], 1)] for h in SEG_ROWS]
+        md.append(table(["head trained on \\ test input"] + SEG_ROWS + ["pixel acc (own input)"], rows))
+        w5 = seg["matrix"]["whiten512"]["whiten512"]
+        md.append(f"\nwhiten512 (PCA-whitened, top 512 dims, lr {seg['best_lr']['whiten512']:g}): "
+                  f"{f(w5['miou'], 1)} mIoU / {f(w5['acc'], 1)} pixel acc on its own input.\n")
+        md.append("\n![segmentation](figures/E_segmentation.png)\n")
     (RES_DIR / "results.md").write_text("\n".join(md))
     print("wrote", RES_DIR / "results.md")
 
