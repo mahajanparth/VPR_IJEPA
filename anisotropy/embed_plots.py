@@ -8,8 +8,11 @@ Rows = descriptors (one per model). Columns:
 Descriptors are L2-normalized (the geometry retrieval uses). The same random 1500 database +
 1500 query images are used for every model. t-SNE runs on the top-50 PCs (perplexity 30, PCA init).
 Embeddings are cached in results/embeddings.npz; figures go to results/figures/G_embed_{dataset}.png.
+--3d additionally computes 3-component PCA and 3-D t-SNE and exports results/embed3d.json (points rounded
+to 3 decimals, plus per-image route position / split / camera) for the interactive page.
 CPU only (reads cached features), so it can run while the GPU trains.
 """
+import json
 import argparse
 from pathlib import Path
 
@@ -70,34 +73,36 @@ def sample(ds, seed=0):
             np.sort(g.choice(nq, min(N_PER_SPLIT, nq), replace=False)))
 
 
-def embed(X, seed=0):
-    """X [n, D] -> (pca2 [n,2], var ratio of PC1/PC2, tsne [n,2])."""
+def embed(X, seed=0, dims=2):
+    """X [n, D] -> (top-`dims` PCs [n,dims], their variance ratios, t-SNE [n,dims])."""
     X = F.normalize(X.float(), dim=-1)
     Xc = X - X.mean(0, keepdim=True)
     total = Xc.pow(2).sum()
     U, S, V = torch.pca_lowrank(Xc, q=min(50, *Xc.shape), center=False, niter=4)
     pcs = (Xc @ V).numpy()
-    var = (S[:2] ** 2 / total).numpy()
-    ts = TSNE(2, perplexity=30, init="pca", random_state=seed, max_iter=1000).fit_transform(pcs)
-    return pcs[:, :2], var, ts
+    var = (S[:dims] ** 2 / total).numpy()
+    ts = TSNE(dims, perplexity=30, init="pca", random_state=seed, max_iter=1000).fit_transform(pcs)
+    return pcs[:, :dims], var, ts
 
 
-def compute(force=False):
+def compute(force=False, dims=2):
+    sfx = "" if dims == 2 else str(dims)
     cache = dict(np.load(CACHE)) if CACHE.exists() and not force else {}
     for d in DATASETS:
         ds = load_dataset(d)
         di, qi = sample(ds)
         blobs = {}
         for _, m, k in DESCRIPTORS:
-            if f"{d}/{m}/{k}/tsne" in cache or not (FEAT_DIR / f"{d}_{m}.pt").exists():
+            if f"{d}/{m}/{k}/tsne{sfx}" in cache or not (FEAT_DIR / f"{d}_{m}.pt").exists():
                 continue
             if m not in blobs:
                 blobs[m] = torch.load(FEAT_DIR / f"{d}_{m}.pt", mmap=True)
             G, n = blobs[m]["globals"][k], blobs[m]["n_db"]
             X = torch.cat([G[torch.from_numpy(di)], G[n + torch.from_numpy(qi)]])
-            pca, var, ts = embed(X)
-            cache[f"{d}/{m}/{k}/pca"], cache[f"{d}/{m}/{k}/var"], cache[f"{d}/{m}/{k}/tsne"] = pca, var, ts
-            print("embedded", d, m, k, "PC1/PC2 var", np.round(var, 3), flush=True)
+            pca, var, ts = embed(X, dims=dims)
+            for name, v in (("pca", pca), ("var", var), ("tsne", ts)):
+                cache[f"{d}/{m}/{k}/{name}{sfx}"] = v
+            print("embedded", d, m, k, f"{dims}-D, PC var", np.round(var, 3), flush=True)
             np.savez(CACHE, **cache)
     return cache
 
@@ -156,10 +161,38 @@ def figure(d, cache):
     print("wrote", FIG / f"G_embed_{d}.png")
 
 
+def export3d(cache):
+    """results/embed3d.json: {dataset: {route, split, camera, models: {label: {pca, var, tsne}}}}."""
+    out = {}
+    for d in DATASETS:
+        ds = load_dataset(d)
+        di, qi = sample(ds)
+        pos_db, pos_q = route_position(ds)
+        e = {"route": np.round(np.concatenate([pos_db[di], pos_q[qi]]), 3).tolist(),
+             "split": [0] * len(di) + [1] * len(qi),
+             "camera": np.concatenate([ds.db.tile[di], ds.q.tile[qi]]).tolist() if d == "eynsham" else None,
+             "models": {}}
+        for lab, m, k in DESCRIPTORS:
+            if f"{d}/{m}/{k}/tsne3" not in cache:
+                continue
+            e["models"][lab] = {
+                "pca": np.round(cache[f"{d}/{m}/{k}/pca3"], 3).tolist(),
+                "var": np.round(cache[f"{d}/{m}/{k}/var3"], 4).tolist(),
+                "tsne": np.round(cache[f"{d}/{m}/{k}/tsne3"], 2).tolist()}
+        out[d] = e
+    path = RES_DIR / "embed3d.json"
+    path.write_text(json.dumps(out, separators=(",", ":")))
+    print("wrote", path, f"{path.stat().st_size / 1e6:.1f} MB")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true", help="recompute cached embeddings")
+    ap.add_argument("--3d", dest="three", action="store_true", help="also compute 3-D PCA / t-SNE and export JSON")
     a = ap.parse_args()
     cache = compute(a.force)
     for d in DATASETS:
         figure(d, cache)
+    if a.three:
+        cache = compute(False, dims=3)
+        export3d(cache)
