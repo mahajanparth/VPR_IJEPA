@@ -73,19 +73,19 @@ def sample(ds, seed=0):
             np.sort(g.choice(nq, min(N_PER_SPLIT, nq), replace=False)))
 
 
-def embed(X, seed=0, dims=2):
-    """X [n, D] -> (top-`dims` PCs [n,dims], their variance ratios, t-SNE [n,dims])."""
+def embed(X, seed=0, dims=2, tsne=True):
+    """X [n, D] -> (top-`dims` PCs [n,dims], their variance ratios, t-SNE [n,dims] or None)."""
     X = F.normalize(X.float(), dim=-1)
     Xc = X - X.mean(0, keepdim=True)
     total = Xc.pow(2).sum()
     U, S, V = torch.pca_lowrank(Xc, q=min(50, *Xc.shape), center=False, niter=4)
     pcs = (Xc @ V).numpy()
     var = (S[:dims] ** 2 / total).numpy()
-    ts = TSNE(dims, perplexity=30, init="pca", random_state=seed, max_iter=1000).fit_transform(pcs)
+    ts = TSNE(dims, perplexity=30, init="pca", random_state=seed, max_iter=1000).fit_transform(pcs) if tsne else None
     return pcs[:, :dims], var, ts
 
 
-def compute(force=False, dims=2):
+def compute(force=False, dims=2, tsne=True):
     sfx = "" if dims == 2 else str(dims)
     cache = dict(np.load(CACHE)) if CACHE.exists() and not force else {}
     for d in DATASETS:
@@ -93,15 +93,16 @@ def compute(force=False, dims=2):
         di, qi = sample(ds)
         blobs = {}
         for _, m, k in DESCRIPTORS:
-            if f"{d}/{m}/{k}/tsne{sfx}" in cache or not (FEAT_DIR / f"{d}_{m}.pt").exists():
+            if f"{d}/{m}/{k}/{'tsne' if tsne else 'pca'}{sfx}" in cache or not (FEAT_DIR / f"{d}_{m}.pt").exists():
                 continue
             if m not in blobs:
                 blobs[m] = torch.load(FEAT_DIR / f"{d}_{m}.pt", mmap=True)
             G, n = blobs[m]["globals"][k], blobs[m]["n_db"]
             X = torch.cat([G[torch.from_numpy(di)], G[n + torch.from_numpy(qi)]])
-            pca, var, ts = embed(X, dims=dims)
+            pca, var, ts = embed(X, dims=dims, tsne=tsne)
             for name, v in (("pca", pca), ("var", var), ("tsne", ts)):
-                cache[f"{d}/{m}/{k}/{name}{sfx}"] = v
+                if v is not None:
+                    cache[f"{d}/{m}/{k}/{name}{sfx}"] = v
             print("embedded", d, m, k, f"{dims}-D, PC var", np.round(var, 3), flush=True)
             np.savez(CACHE, **cache)
     return cache
@@ -173,12 +174,13 @@ def export3d(cache):
              "camera": np.concatenate([ds.db.tile[di], ds.q.tile[qi]]).tolist() if d == "eynsham" else None,
              "models": {}}
         for lab, m, k in DESCRIPTORS:
-            if f"{d}/{m}/{k}/tsne3" not in cache:
+            if f"{d}/{m}/{k}/pca3" not in cache:
                 continue
+            ts = cache.get(f"{d}/{m}/{k}/tsne3")
             e["models"][lab] = {
                 "pca": np.round(cache[f"{d}/{m}/{k}/pca3"], 3).tolist(),
                 "var": np.round(cache[f"{d}/{m}/{k}/var3"], 4).tolist(),
-                "tsne": np.round(cache[f"{d}/{m}/{k}/tsne3"], 2).tolist()}
+                "tsne": None if ts is None else np.round(ts, 2).tolist()}
         out[d] = e
     path = RES_DIR / "embed3d.json"
     path.write_text(json.dumps(out, separators=(",", ":")))
@@ -193,6 +195,6 @@ if __name__ == "__main__":
     cache = compute(a.force)
     for d in DATASETS:
         figure(d, cache)
-    if a.three:
-        cache = compute(False, dims=3)
-        export3d(cache)
+    if a.three:  # PCA for every model first (seconds), export, then the slow 3-D t-SNE, export again
+        export3d(compute(False, dims=3, tsne=False))
+        export3d(compute(False, dims=3))
