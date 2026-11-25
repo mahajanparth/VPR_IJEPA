@@ -40,8 +40,9 @@ def mean_cosine(X, n_pairs=200_000, exclude=None, seed=0):
     i, j = i[keep], j[keep]
     x = F.normalize(X.float(), dim=-1)
     tot = 0.0
-    for s in range(0, len(i), 10_000):  # chunked: VLAD is 49k-d
-        tot += (x[i[s:s + 10_000]].cuda() * x[j[s:s + 10_000]].cuda()).sum(-1).sum().item()
+    step = max(1, min(10_000, 50_000_000 // x.shape[1]))  # ~200 MB per operand; VLAD is 49k-d
+    for s in range(0, len(i), step):
+        tot += (x[i[s:s + step]].cuda() * x[j[s:s + step]].cuda()).sum(-1).sum().item()
     return tot / len(i)
 
 
