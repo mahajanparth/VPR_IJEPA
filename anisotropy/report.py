@@ -56,7 +56,7 @@ def fig_spectra(spectra):
 
 
 def fig_rotation(rot):
-    fig, axs = plt.subplots(2, 2, figsize=(11, 7), sharex=True)
+    fig, axs = plt.subplots(2, 2, figsize=(12.5, 7), sharex=True)
     for col, d in enumerate(["st_lucia", "nordland"]):
         for m, keys in ROT_KEYS.items():
             r = rot[(d, m)]
@@ -70,9 +70,9 @@ def fig_rotation(rot):
         axs[1, col].set_xticks(r["angles"])
     axs[0, 0].set_ylabel("normalized self-similarity\n(cos - cos_rand) / (1 - cos_rand)")
     axs[1, 0].set_ylabel("Recall@1 (%)")
-    axs[0, 1].legend(fontsize=8)
+    fig.legend(*axs[0, 0].get_legend_handles_labels(), loc="center right", fontsize=8)
     fig.suptitle("Rotation invariance (1 = invariant, 0 = as similar as an unrelated place)", x=0.01, ha="left")
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 0.85, 1))
     fig.savefig(FIG / "D_rotation.png", dpi=160)
     plt.close(fig)
 
@@ -84,14 +84,14 @@ def fig_yaw(yaw):
             names.append(name)
             vals.append([yaw[m]["recall"][k][s]["1"] for s in ("0", "72", "144")])
     vals = np.array(vals)
-    fig, ax = plt.subplots(figsize=(8, 3.8))
+    fig, ax = plt.subplots(figsize=(10, 4.2))
     w = 0.26
     shades = ["#2a78d6", "#6da7ec", "#b7d3f6"]  # ordinal one-hue ramp: 0 / 72 / 144 deg
     for s in range(3):
         bars = ax.bar(np.arange(len(names)) + (s - 1) * (w + 0.02), vals[:, s], w, color=shades[s],
                       label=f"{[0, 72, 144][s]} deg yaw shift")
         ax.bar_label(bars, fmt="%.0f", fontsize=7, color="#52514e", padding=2)
-    ax.set_xticks(np.arange(len(names)), names)
+    ax.set_xticks(np.arange(len(names)), names, rotation=30, ha="right")
     ax.set_ylabel("Recall@1 (%)")
     ax.legend(fontsize=8)
     ax.set_title("Eynsham: query camera vs database camera rotated in yaw", loc="left")
@@ -104,7 +104,7 @@ def fig_spatial(an, rot):
     rows = [("DINOv2-patch(final)", "dinov2g", "patches"), ("AnyLoc-patch(L31 value)", "dinov2g", "value"),
             ("IJEPA-patch(final)", "ijepa", "patches"), ("LeJEPA-patch(final)", "lejepa", "patches"),
             ("VISReg-patch(final)", "visreg", "patches")]
-    fig, axs = plt.subplots(len(rows), 3, figsize=(9, 2.85 * len(rows)))
+    fig, axs = plt.subplots(len(rows), 3, figsize=(10, 2.9 * len(rows)), layout="constrained")
     for i, (name, m, tok) in enumerate(rows):
         sp = rot[("st_lucia", m)]["spatial"][tok]
         maps = [("St Lucia, full frame", np.array(an["B_spatial"][name]["st_lucia"]["C"])),
@@ -120,9 +120,9 @@ def fig_spatial(an, rot):
             ax.set_title(f"{name.split('(')[0]}: {t}", fontsize=8, loc="left")
             ax.set_xlabel("dx (patches)", fontsize=8)
             ax.set_ylabel("dy", fontsize=8)
-    fig.colorbar(im, ax=axs, shrink=0.6, label="mean cosine (centred tokens)")
+    fig.colorbar(im, ax=axs, shrink=0.4, label="mean cosine (centred tokens)")
     fig.suptitle("Patch-token spatial autocorrelation", x=0.01, ha="left")
-    fig.savefig(FIG / "B_spatial.png", dpi=160, bbox_inches="tight")
+    fig.savefig(FIG / "B_spatial.png", dpi=160)
     plt.close(fig)
 
 
