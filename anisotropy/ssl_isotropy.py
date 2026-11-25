@@ -5,7 +5,8 @@ Measured on each dataset's database and on a random sample of the training mix (
 which is the distribution the regularizers were trained on). Per representation:
   isoscore (Rudman et al. 2022), effective rank (and as a fraction of the dimension), top-1 variance share,
   mean cosine of random pairs, and both regularizers' own Gaussianity tests applied to every model:
-  SIGReg statistic (Epps-Pulley, ~1 for a Gaussian batch of 256) and VISReg loss (~0.014 for a Gaussian).
+  SIGReg statistic (Epps-Pulley, ~1 for a Gaussian batch of 256) and VISReg loss (~0.014 for a Gaussian),
+  and uniformity / uniformity gap (Wang & Isola 2020, t = 2, on L2-normalized vectors; see align_unif.py).
 A 128-d standard Gaussian of the same size is the isotropic reference. Writes results/ssl_isotropy.json.
 Run: python -m anisotropy.ssl_isotropy [--tags lejepa visreg]
 """
@@ -16,6 +17,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from anisotropy.align_unif import unif_and_gap
 from anisotropy.data import DATA_ROOT, load_dataset
 from anisotropy.extract import image_batches
 from anisotropy.metrics import isoscore, mean_cosine
@@ -38,7 +40,7 @@ def stats(X, sig, vis, g):
     er = float(np.exp(-(nz * np.log(nz)).sum()))
     return {"dim": X.shape[1], "n": len(X), "isoscore": isoscore(ev, X.shape[1]), "eff_rank": er,
             "eff_rank_frac": er / X.shape[1], "var_top1": float(p[0]), "mean_cos": mean_cosine(X, n_pairs=100_000),
-            "sigreg_stat": s, "visreg_loss": v}
+            "sigreg_stat": s, "visreg_loss": v, **unif_and_gap(F.normalize(X.float(), dim=-1))}
 
 
 @torch.no_grad()
