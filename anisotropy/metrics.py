@@ -22,6 +22,9 @@ def spectrum(X):
         x = (X - mu).cuda()
         c = (x.T @ x).double()
         del x
+    if c.shape[0] > 4096:  # the GPU eigensolver needs ~4 GB of workspace here; the CPU needs no GPU memory
+        c = c.cpu()
+        torch.cuda.empty_cache()
     ev = torch.linalg.eigvalsh(c / n).flip(0).clamp(min=0)
     return ev.cpu().numpy()
 
