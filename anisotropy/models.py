@@ -5,9 +5,9 @@ dinov2g  : DINOv2 ViT-G/14. Returns `cls` [B,1536], final `patches` [B,256,1536]
 ijepa    : I-JEPA ViT-H/14 (IN-1k, target encoder). Returns `patches` [B,256,1280] (no CLS token).
 lejepa,  : ViT-S/8 trained here from scratch with LeJEPA (SIGReg) / VISReg (anisotropy/ssl.py). The 224
 visreg     input is resized to 128 px (its training size) -> the same 16x16 grid. Returns `cls` [B,384]
-           and `patches` [B,256,384].
+           and `patches` [B,256,384]. A suffix selects another checkpoint of the same method:
+           "lejepa_ep300" loads weights/ssl_lejepa_ep300.pth.
 """
-from functools import partial
 from pathlib import Path
 
 import timm
@@ -73,12 +73,12 @@ class IJEPA(torch.nn.Module):
 
 
 class SSLViT(torch.nn.Module):
-    def __init__(self, method):
+    def __init__(self, name):
         super().__init__()
         from anisotropy.ssl import GLOBAL, backbone
-        self.name, self.res = method, GLOBAL
+        self.name, self.res = name, GLOBAL
         self.m = backbone()
-        sd = torch.load(WEIGHTS / f"ssl_{method}.pth", map_location="cpu")["net"]
+        sd = torch.load(WEIGHTS / f"ssl_{name}.pth", map_location="cpu")["net"]
         self.m.load_state_dict({k.removeprefix("backbone."): v for k, v in sd.items() if k.startswith("backbone.")},
                                strict=True)
         self.m.eval()
@@ -91,8 +91,10 @@ class SSLViT(torch.nn.Module):
 
 
 def build(name):
-    return {"dinov2g": DinoV2G, "ijepa": IJEPA, "lejepa": partial(SSLViT, "lejepa"),
-            "visreg": partial(SSLViT, "visreg")}[name]().cuda().half()
+    """dinov2g | ijepa | lejepa[_tag] | visreg[_tag]"""
+    if name.split("_")[0] in ("lejepa", "visreg"):
+        return SSLViT(name).cuda().half()
+    return {"dinov2g": DinoV2G, "ijepa": IJEPA}[name]().cuda().half()
 
 
 def global_descriptors(feats):
