@@ -9,11 +9,20 @@ import torch.nn.functional as F
 
 def spectrum(X):
     """Eigenvalues (descending) of the covariance of X; uses the Gram matrix when D > N."""
-    x = X.float().cuda()
-    x = x - x.mean(0, keepdim=True)
-    n, d = x.shape
-    c = (x @ x.T) if d > n else (x.T @ x)
-    ev = torch.linalg.eigvalsh(c.double() / n).flip(0).clamp(min=0)
+    X = X.float()
+    mu = X.mean(0, keepdim=True)
+    n, d = X.shape
+    if d > n:  # Gram matrix from column blocks: only ~n*4096 floats of X on the GPU at a time (VLAD is 49k-d)
+        c = torch.zeros(n, n, device="cuda", dtype=torch.float64)
+        for s in range(0, d, 4096):
+            xb = (X[:, s:s + 4096] - mu[:, s:s + 4096]).cuda()
+            c += (xb @ xb.T).double()
+            del xb
+    else:
+        x = (X - mu).cuda()
+        c = (x.T @ x).double()
+        del x
+    ev = torch.linalg.eigvalsh(c / n).flip(0).clamp(min=0)
     return ev.cpu().numpy()
 
 
