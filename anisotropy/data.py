@@ -12,7 +12,8 @@ DATA_ROOT = Path(__file__).resolve().parent.parent / "data"
 POS_THRESH_M = 25.0
 
 # Subsampling to keep the analysis tractable on one GPU / one CPU core.
-#   nordland: every 5th frame (still >=2 positives per query at a 10-frame / 25 m threshold)
+#   nordland: every 5th frame, the same frames for database (summer) and queries (winter), so each query's
+#             exact frame is in the database (standard protocol); 5 positives per query at 10 frames / 25 m
 #   eynsham: every 4th panorama, all 5 tiles kept (needed for the yaw experiment)
 SUBSAMPLE = {"st_lucia": 1, "nordland": 5, "eynsham": 4}
 
@@ -48,10 +49,9 @@ def _list_split(folder: Path, name: str, which: str) -> Split:
     step = SUBSAMPLE[name]
     if step > 1:
         if name == "nordland":
-            # sort by frame position; db keeps frames 0,5,10..; queries 2,7,12.. (offset so no exact twins)
+            # sort by frame position; db and queries both keep frames 0,5,10.. (aligned across seasons)
             order = np.argsort([r[1] for r in rows])
-            off = 0 if which == "db" else 2
-            keep = order[off::step]
+            keep = order[::step]
         else:  # eynsham: keep every `step`-th panorama, all its tiles
             panos = sorted({r[2] for r in rows}, key=lambda x: int(x))
             kept = set(panos[::step])
