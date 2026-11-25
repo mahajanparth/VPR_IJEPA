@@ -12,7 +12,7 @@ from anisotropy.retrieval import evaluate
 from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
-MODELS = ["dinov2g", "ijepa", "lejepa", "visreg"]
+MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_ep300", "visreg_ep300"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
@@ -21,11 +21,14 @@ GLOBAL_NAMES = {
     "IJEPA-mean": ("ijepa", "mean"), "IJEPA-GeM": ("ijepa", "gem"),
     "LeJEPA-CLS": ("lejepa", "cls"), "LeJEPA-mean": ("lejepa", "mean"),
     "VISReg-CLS": ("visreg", "cls"), "VISReg-mean": ("visreg", "mean"),
+    "LeJEPA300-CLS": ("lejepa_ep300", "cls"), "LeJEPA300-mean": ("lejepa_ep300", "mean"),
+    "VISReg300-CLS": ("visreg_ep300", "cls"), "VISReg300-mean": ("visreg_ep300", "mean"),
 }
 PATCH_NAMES = {
     "DINOv2-patch(final)": ("dinov2g", "patches"), "AnyLoc-patch(L31 value)": ("dinov2g", "value"),
     "IJEPA-patch(final)": ("ijepa", "patches"),
     "LeJEPA-patch(final)": ("lejepa", "patches"), "VISReg-patch(final)": ("visreg", "patches"),
+    "LeJEPA300-patch(final)": ("lejepa_ep300", "patches"), "VISReg300-patch(final)": ("visreg_ep300", "patches"),
 }
 
 
@@ -37,8 +40,10 @@ def main():
         utm = torch.from_numpy(np.concatenate([ds.db.utm, ds.q.utm]))
         near = lambda i, j: (utm[i] - utm[j]).norm(dim=1) < FAR_M  # noqa: E731
         pos = ds.positives()
-        blobs = {m: torch.load(FEAT_DIR / f"{d}_{m}.pt") for m in MODELS}
+        blobs = {m: torch.load(FEAT_DIR / f"{d}_{m}.pt") for m in MODELS if (FEAT_DIR / f"{d}_{m}.pt").exists()}
         for name, (m, key) in GLOBAL_NAMES.items():
+            if m not in blobs:
+                continue
             X = blobs[m]["globals"][key]
             rep, ev = anisotropy_report(X, exclude=near)
             out["A_global"].setdefault(name, {})[d] = rep
@@ -48,6 +53,8 @@ def main():
             print(d, name, {k: round(float(v), 3) for k, v in rep.items()})
         g = torch.Generator().manual_seed(0)
         for name, (m, key) in PATCH_NAMES.items():
+            if m not in blobs:
+                continue
             P = blobs[m][key]
             tok = P.flatten(0, 1)
             tok = tok[torch.randperm(len(tok), generator=g)[:N_TOKENS]]
@@ -56,7 +63,7 @@ def main():
             spectra[f"{d}/{name}"] = ev
             C = spatial_autocorr(P)
             out["B_spatial"].setdefault(name, {})[d] = {"C": C.tolist(), **directional_stats(C.numpy())}
-        for dim in sorted({blobs[m]["globals"][k].shape[1] for m, k in GLOBAL_NAMES.values()} | {1024}):
+        for dim in sorted({blobs[m]["globals"][k].shape[1] for m, k in GLOBAL_NAMES.values() if m in blobs} | {1024}):
             if dim > 4 * len(utm):
                 continue  # Gram-matrix regime; Gaussian reference is uninformative there
             rep, _ = anisotropy_report(gaussian_baseline(len(utm), dim))
