@@ -253,12 +253,17 @@ def main():
     md.append("mean_cos = mean cosine of random pairs >100 m apart (0 = isotropic). "
               "IsoScore@1024 after a shared random projection to 1024-d (1 = isotropic). "
               "eff_rank = exp(spectral entropy).\n")
-    hdr = ["descriptor", "dataset", "dim", "mean_cos", "‖mean‖", "var top1", "var top10", "eff_rank", "IsoScore", "IsoScore@1024"]
+    au = load("align_unif.json") if (RES_DIR / "align_unif.json").exists() else {"global": {}, "patch": {}}
+    hdr = ["descriptor", "dataset", "dim", "mean_cos", "‖mean‖", "var top1", "var top10", "eff_rank", "IsoScore", "IsoScore@1024",
+           "align ↓", "rel. align ↓", "unif ↓", "unif gap ↓"]
     rows = []
     for name, per in an["A_global"].items():
         for d, r in per.items():
+            u = au["global"].get(name, {}).get(d, {}).get("raw")
             rows.append([name, d, r["dim"], f(r["mean_cos"]), f(r["mean_norm"]), f(r["var_top1"]), f(r["var_top10"]),
-                         f(r["eff_rank"], 1), f(r["isoscore"]), f(r["isoscore@1024"])])
+                         f(r["eff_rank"], 1), f(r["isoscore"]), f(r["isoscore@1024"])]
+                        + ([f(u["alignment"]), f(u["alignment_rel"]), f(u["uniformity"]), f(u["uniformity_gap"])]
+                           if u else ["–"] * 4))
     for dim, per in an["A_gaussian"].items():
         for d, r in per.items():
             rows.append([f"Gaussian ref ({dim}-d)", d, r["dim"], f(r["mean_cos"]), f(r["mean_norm"]), f(r["var_top1"]),
@@ -266,8 +271,9 @@ def main():
     md.append(table(hdr, rows))
     md.append("\n### Patch-token anisotropy (20k random tokens)\n")
     rows = [[name, d, f(r["mean_cos"]), f(r["mean_norm"]), f(r["var_top1"]), f(r["eff_rank"], 1), f(r["isoscore@1024"])]
+            + ([f(u["uniformity"]), f(u["uniformity_gap"])] if (u := au["patch"].get(name, {}).get(d)) else ["–"] * 2)
             for name, per in an["A_patch"].items() for d, r in per.items()]
-    md.append(table(["tokens", "dataset", "mean_cos", "‖mean‖", "var top1", "eff_rank", "IsoScore@1024"], rows))
+    md.append(table(["tokens", "dataset", "mean_cos", "‖mean‖", "var top1", "eff_rank", "IsoScore@1024", "unif ↓", "unif gap ↓"], rows))
     md.append("\n![spectra](figures/A_spectra.png)\n")
 
     md.append("\n## B. Spatial anisotropy of the patch grid\n")
@@ -297,6 +303,20 @@ def main():
         for d, r in per.items():
             rows.append([name, d] + [f(r[mm]["1"], 1) if mm in r else "–" for mm in modes])
     md.append(table(["descriptor", "dataset"] + modes, rows))
+    if au["global"]:
+        md.append("\n### Alignment & uniformity vs retrieval (Wang & Isola 2020; raw → PCA-whitened, lower is better)\n")
+        rows = []
+        for name, per in au["global"].items():
+            for d, v in per.items():
+                r, w = v["raw"], v["whiten"]
+                rows.append([name, d, r["dim"]] + [f"{f(r[k])} → {f(w[k])}" for k in ("alignment", "alignment_rel", "uniformity", "uniformity_gap")]
+                            + [f"{f(r[k], 1)} → {f(w[k], 1)}" for k in ("R@1", "R@5", "R@10")])
+        md.append("relative alignment = alignment / mean squared distance of random pairs (< 1: true matches are closer "
+                  "than random pairs).\n")
+        md.append(table(["descriptor", "dataset", "dim", "alignment", "relative alignment", "uniformity", "uniformity gap",
+                         "R@1", "R@5", "R@10"], rows))
+        md.append("\n![alignment vs uniformity](figures/H_align_unif.png)\n\n![bars](figures/H_bars.png)\n\n"
+                  "![correlations](figures/H_corr.png)\n")
 
     md.append("\n## D. Rotation invariance\n### In-plane rotation (normalized self-similarity / R@1)\n")
     angles = rot[("st_lucia", "dinov2g")]["angles"]
