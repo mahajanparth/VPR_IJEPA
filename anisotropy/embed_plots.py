@@ -37,6 +37,7 @@ DATASETS = ["st_lucia", "nordland", "eynsham"]
 DESCRIPTORS = [  # (label, feature file, key)
     ("DINOv2 CLS", "dinov2g", "cls"), ("AnyLoc VLAD", "dinov2g", "anyloc"), ("I-JEPA mean", "ijepa", "mean"),
     ("LeJEPA CLS", "lejepa", "cls"), ("VISReg CLS", "visreg", "cls"),
+    ("LeJEPA projector", "lejepa_proj", "cls"), ("VISReg projector", "visreg_proj", "cls"),
     ("LeJEPA CLS, 300 ep", "lejepa_ep300", "cls"), ("VISReg CLS, 300 ep", "visreg_ep300", "cls"),
 ]
 N_PER_SPLIT = 1500
