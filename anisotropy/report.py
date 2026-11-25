@@ -18,6 +18,7 @@ STYLE = {
     "DINOv2-CLS": (BLUE, "-"), "DINOv2-GeM": (BLUE, "--"), "DINOv2-mean": (BLUE, ":"),
     "AnyLoc-VLAD": (ORANGE, "-"), "IJEPA-mean": (AQUA, "-"), "IJEPA-GeM": (AQUA, "--"),
     "LeJEPA-CLS": (YELLOW, "-"), "LeJEPA-mean": (YELLOW, ":"), "VISReg-CLS": (MAGENTA, "-"), "VISReg-mean": (MAGENTA, ":"),
+    "LeJEPA-proj": (YELLOW, "--"), "VISReg-proj": (MAGENTA, "--"),  # 128-d projector output (dashed)
     # same models after 300 epochs: same hue, dash-dot (CLS) / loose dots (mean)
     "LeJEPA300-CLS": (YELLOW, "-."), "LeJEPA300-mean": (YELLOW, (0, (1, 3))),
     "VISReg300-CLS": (MAGENTA, "-."), "VISReg300-mean": (MAGENTA, (0, (1, 3))),
@@ -26,6 +27,7 @@ ROT_KEYS = {"dinov2g": {"cls": "DINOv2-CLS", "gem": "DINOv2-GeM", "anyloc": "Any
             "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
             "lejepa": {"cls": "LeJEPA-CLS", "mean": "LeJEPA-mean"},
             "visreg": {"cls": "VISReg-CLS", "mean": "VISReg-mean"},
+            "lejepa_proj": {"cls": "LeJEPA-proj"}, "visreg_proj": {"cls": "VISReg-proj"},
             "lejepa_ep300": {"cls": "LeJEPA300-CLS", "mean": "LeJEPA300-mean"},
             "visreg_ep300": {"cls": "VISReg300-CLS", "mean": "VISReg300-mean"}}
 

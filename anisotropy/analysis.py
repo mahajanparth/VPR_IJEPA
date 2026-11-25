@@ -12,7 +12,7 @@ from anisotropy.retrieval import evaluate
 from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
-MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_ep300", "visreg_ep300"]
+MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_proj", "visreg_proj", "lejepa_ep300", "visreg_ep300"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
@@ -21,6 +21,7 @@ GLOBAL_NAMES = {
     "IJEPA-mean": ("ijepa", "mean"), "IJEPA-GeM": ("ijepa", "gem"),
     "LeJEPA-CLS": ("lejepa", "cls"), "LeJEPA-mean": ("lejepa", "mean"),
     "VISReg-CLS": ("visreg", "cls"), "VISReg-mean": ("visreg", "mean"),
+    "LeJEPA-proj": ("lejepa_proj", "cls"), "VISReg-proj": ("visreg_proj", "cls"),  # 128-d projector output
     "LeJEPA300-CLS": ("lejepa_ep300", "cls"), "LeJEPA300-mean": ("lejepa_ep300", "mean"),
     "VISReg300-CLS": ("visreg_ep300", "cls"), "VISReg300-mean": ("visreg_ep300", "mean"),
 }
