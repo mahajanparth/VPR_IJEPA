@@ -6,7 +6,8 @@ ijepa    : I-JEPA ViT-H/14 (IN-1k, target encoder). Returns `patches` [B,256,128
 lejepa,  : ViT-S/8 trained here from scratch with LeJEPA (SIGReg) / VISReg (anisotropy/ssl.py). The 224
 visreg     input is resized to 128 px (its training size) -> the same 16x16 grid. Returns `cls` [B,384]
            and `patches` [B,256,384]. A suffix selects another checkpoint of the same method:
-           "lejepa_ep300" loads weights/ssl_lejepa_ep300.pth.
+           "lejepa_ep300" loads weights/ssl_lejepa_ep300.pth. A "_proj" suffix ("visreg_proj") returns the
+           128-d projector-head output (what SIGReg / VISReg regularize) as `cls` instead of the backbone CLS.
 """
 from pathlib import Path
 
@@ -75,23 +76,24 @@ class IJEPA(torch.nn.Module):
 class SSLViT(torch.nn.Module):
     def __init__(self, name):
         super().__init__()
-        from anisotropy.ssl import GLOBAL, backbone
+        from anisotropy.ssl import GLOBAL, Net
         self.name, self.res = name, GLOBAL
-        self.m = backbone()
-        sd = torch.load(WEIGHTS / f"ssl_{name}.pth", map_location="cpu")["net"]
-        self.m.load_state_dict({k.removeprefix("backbone."): v for k, v in sd.items() if k.startswith("backbone.")},
-                               strict=True)
-        self.m.eval()
+        net = Net()
+        net.load_state_dict(torch.load(WEIGHTS / f"ssl_{name.removesuffix('_proj')}.pth", map_location="cpu")["net"],
+                            strict=True)
+        self.m = net.backbone.eval()
+        self.proj = net.proj.eval() if name.endswith("_proj") else None
 
     @torch.no_grad()
     def forward(self, x):
         x = F.interpolate(x.float(), size=(self.res, self.res), mode="bilinear", antialias=True).to(x.dtype)
         t = self.m.forward_features(x)
-        return {"cls": t[:, 0], "patches": t[:, 1:]}
+        cls = t[:, 0] if self.proj is None else self.proj(t[:, 0])
+        return {"cls": cls, "patches": t[:, 1:]}
 
 
 def build(name):
-    """dinov2g | ijepa | lejepa[_tag] | visreg[_tag]"""
+    """dinov2g | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
     if name.split("_")[0] in ("lejepa", "visreg"):
         return SSLViT(name).cuda().half()
     return {"dinov2g": DinoV2G, "ijepa": IJEPA}[name]().cuda().half()
