@@ -162,25 +162,47 @@ def figure(d, cache):
     print("wrote", FIG / f"G_embed_{d}.png")
 
 
+def top1_in_subset(G, n_db, di, qi):
+    """Top-1 cosine match of each sampled query among the sampled database images (indices into di)."""
+    db = F.normalize(G[torch.from_numpy(di)].float(), dim=-1)
+    q = F.normalize(G[n_db + torch.from_numpy(qi)].float(), dim=-1)
+    return torch.cat([(q[s:s + 256] @ db.T).argmax(1) for s in range(0, len(q), 256)]).numpy()
+
+
 def export3d(cache):
-    """results/embed3d.json: {dataset: {route, split, camera, models: {label: {pca, var, tsne}}}}."""
+    """results/embed3d.json: {dataset: {route, split, camera, gt, models: {label: {pca, var, tsne, nn, ok}}}}.
+    Matches are restricted to the plotted images so both ends of a line are drawn: `nn` = each query's top-1
+    database image by the model's descriptor (index into the plotted database), `ok` = whether it is a true
+    match; `gt` = the geographically nearest true match among the plotted database images (-1 if none)."""
     out = {}
     for d in DATASETS:
         ds = load_dataset(d)
         di, qi = sample(ds)
         pos_db, pos_q = route_position(ds)
+        pos = ds.positives()
+        local = {int(g): j for j, g in enumerate(di)}
+        dist = torch.cdist(torch.from_numpy(ds.q.utm[qi]), torch.from_numpy(ds.db.utm[di])).numpy()
+        truth = [{local[g] for g in pos[i] if int(g) in local} for i in qi]
+        gt = [min(t, key=lambda j: dist[r, j]) if t else -1 for r, t in enumerate(truth)]
         e = {"route": np.round(np.concatenate([pos_db[di], pos_q[qi]]), 3).tolist(),
              "split": [0] * len(di) + [1] * len(qi),
              "camera": np.concatenate([ds.db.tile[di], ds.q.tile[qi]]).tolist() if d == "eynsham" else None,
-             "models": {}}
+             "gt": gt, "models": {}}
+        blobs = {}
         for lab, m, k in DESCRIPTORS:
             if f"{d}/{m}/{k}/pca3" not in cache:
                 continue
             ts = cache.get(f"{d}/{m}/{k}/tsne3")
+            if m not in blobs:
+                blobs[m] = torch.load(FEAT_DIR / f"{d}_{m}.pt", mmap=True)
+            nn = top1_in_subset(blobs[m]["globals"][k], blobs[m]["n_db"], di, qi)
             e["models"][lab] = {
                 "pca": np.round(cache[f"{d}/{m}/{k}/pca3"], 3).tolist(),
                 "var": np.round(cache[f"{d}/{m}/{k}/var3"], 4).tolist(),
-                "tsne": None if ts is None else np.round(ts, 2).tolist()}
+                "tsne": None if ts is None else np.round(ts, 2).tolist(),
+                "nn": nn.tolist(), "ok": [int(int(j) in t) for j, t in zip(nn, truth)]}
+            print(d, lab, "top-1 within plotted subset:", round(100 * np.mean(e["models"][lab]["ok"]), 1), "%",
+                  flush=True)
         out[d] = e
     path = RES_DIR / "embed3d.json"
     path.write_text(json.dumps(out, separators=(",", ":")))
@@ -191,7 +213,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true", help="recompute cached embeddings")
     ap.add_argument("--3d", dest="three", action="store_true", help="also compute 3-D PCA / t-SNE and export JSON")
+    ap.add_argument("--export-only", action="store_true", help="only rewrite embed3d.json from the cache")
     a = ap.parse_args()
+    if a.export_only:
+        export3d(dict(np.load(CACHE)))
+        raise SystemExit
     cache = compute(a.force)
     for d in DATASETS:
         figure(d, cache)
