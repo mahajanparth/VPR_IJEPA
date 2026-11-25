@@ -18,11 +18,16 @@ STYLE = {
     "DINOv2-CLS": (BLUE, "-"), "DINOv2-GeM": (BLUE, "--"), "DINOv2-mean": (BLUE, ":"),
     "AnyLoc-VLAD": (ORANGE, "-"), "IJEPA-mean": (AQUA, "-"), "IJEPA-GeM": (AQUA, "--"),
     "LeJEPA-CLS": (YELLOW, "-"), "LeJEPA-mean": (YELLOW, ":"), "VISReg-CLS": (MAGENTA, "-"), "VISReg-mean": (MAGENTA, ":"),
+    # same models after 300 epochs: same hue, dash-dot (CLS) / loose dots (mean)
+    "LeJEPA300-CLS": (YELLOW, "-."), "LeJEPA300-mean": (YELLOW, (0, (1, 3))),
+    "VISReg300-CLS": (MAGENTA, "-."), "VISReg300-mean": (MAGENTA, (0, (1, 3))),
 }
 ROT_KEYS = {"dinov2g": {"cls": "DINOv2-CLS", "gem": "DINOv2-GeM", "anyloc": "AnyLoc-VLAD"},
             "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
             "lejepa": {"cls": "LeJEPA-CLS", "mean": "LeJEPA-mean"},
-            "visreg": {"cls": "VISReg-CLS", "mean": "VISReg-mean"}}
+            "visreg": {"cls": "VISReg-CLS", "mean": "VISReg-mean"},
+            "lejepa_ep300": {"cls": "LeJEPA300-CLS", "mean": "LeJEPA300-mean"},
+            "visreg_ep300": {"cls": "VISReg300-CLS", "mean": "VISReg300-mean"}}
 
 plt.rcParams.update({
     "figure.facecolor": "#fcfcfb", "axes.facecolor": "#fcfcfb", "axes.edgecolor": "#c3c2b7",
@@ -41,6 +46,8 @@ def fig_spectra(spectra):
     fig, axs = plt.subplots(1, 3, figsize=(13, 3.8), sharey=True)
     for ax, d in zip(axs, DATASETS):
         for name, (c, ls) in STYLE.items():
+            if f"{d}/{name}" not in spectra:
+                continue
             ev = spectra[f"{d}/{name}"]
             p = ev / ev.sum()
             ax.loglog(np.arange(1, len(p) + 1)[: 2000], p[:2000], color=c, ls=ls, label=name)
@@ -103,7 +110,9 @@ def fig_yaw(yaw):
 def fig_spatial(an, rot):
     rows = [("DINOv2-patch(final)", "dinov2g", "patches"), ("AnyLoc-patch(L31 value)", "dinov2g", "value"),
             ("IJEPA-patch(final)", "ijepa", "patches"), ("LeJEPA-patch(final)", "lejepa", "patches"),
-            ("VISReg-patch(final)", "visreg", "patches")]
+            ("VISReg-patch(final)", "visreg", "patches"), ("LeJEPA300-patch(final)", "lejepa_ep300", "patches"),
+            ("VISReg300-patch(final)", "visreg_ep300", "patches")]
+    rows = [r for r in rows if ("st_lucia", r[1]) in rot and r[0] in an["B_spatial"]]
     fig, axs = plt.subplots(len(rows), 3, figsize=(10, 2.9 * len(rows)), layout="constrained")
     for i, (name, m, tok) in enumerate(rows):
         sp = rot[("st_lucia", m)]["spatial"][tok]
@@ -228,6 +237,8 @@ def main():
     FIG.mkdir(parents=True, exist_ok=True)
     an = load("analysis.json")
     spectra = dict(np.load(RES_DIR / "spectra.npz"))
+    for m in [m for m in ROT_KEYS if not (RES_DIR / f"yaw_{m}.json").exists()]:
+        del ROT_KEYS[m]  # model not evaluated yet
     rot = {(d, m): load(f"rotation_{d}_{m}.json") for d in ["st_lucia", "nordland"] for m in ROT_KEYS}
     yaw = {m: load(f"yaw_{m}.json") for m in ROT_KEYS}
     fig_spectra(spectra)
@@ -264,7 +275,8 @@ def main():
             for name, per in an["B_spatial"].items() for d, r in per.items()]
     tok_name = {("dinov2g", "patches"): "DINOv2-patch(final)", ("dinov2g", "value"): "AnyLoc-patch(L31 value)",
                 ("ijepa", "patches"): "IJEPA-patch(final)", ("lejepa", "patches"): "LeJEPA-patch(final)",
-                ("visreg", "patches"): "VISReg-patch(final)"}
+                ("visreg", "patches"): "VISReg-patch(final)", ("lejepa_ep300", "patches"): "LeJEPA300-patch(final)",
+                ("visreg_ep300", "patches"): "VISReg300-patch(final)"}
     for (d, m), r in rot.items():
         for tok, per in r["spatial"].items():
             for a in ("0", "90"):
