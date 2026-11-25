@@ -281,6 +281,8 @@ def main():
                 ("visreg_ep300", "patches"): "VISReg300-patch(final)"}
     for (d, m), r in rot.items():
         for tok, per in r["spatial"].items():
+            if (m, tok) not in tok_name:  # *_proj models share the backbone's patch tokens: already listed
+                continue
             for a in ("0", "90"):
                 s = per[a]
                 rows.append([f"{tok_name[(m, tok)]} crop rot{a}", d, f(s["horiz"]), f(s["vert"]), f(s["diag45"]),
