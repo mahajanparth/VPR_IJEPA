@@ -12,7 +12,8 @@ from anisotropy.retrieval import evaluate
 from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
-MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_proj", "visreg_proj", "lejepa_ep300", "visreg_ep300"]
+MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_proj", "visreg_proj", "lejepa_ep300", "visreg_ep300",
+          "salad", "dinov2b"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
@@ -24,12 +25,16 @@ GLOBAL_NAMES = {
     "LeJEPA-proj": ("lejepa_proj", "cls"), "VISReg-proj": ("visreg_proj", "cls"),  # 128-d projector output
     "LeJEPA300-CLS": ("lejepa_ep300", "cls"), "LeJEPA300-mean": ("lejepa_ep300", "mean"),
     "VISReg300-CLS": ("visreg_ep300", "cls"), "VISReg300-mean": ("visreg_ep300", "mean"),
+    # SALAD (DINOv2-B/14 fine-tuned for VPR + optimal-transport aggregation) and the plain DINOv2-B it starts from
+    "SALAD": ("salad", "salad"), "SALAD-global": ("salad", "salad_glob"), "SALAD-clusters": ("salad", "salad_clu"),
+    "SALAD-CLS": ("salad", "cls"), "DINOv2B-CLS": ("dinov2b", "cls"), "DINOv2B-mean": ("dinov2b", "mean"),
 }
 PATCH_NAMES = {
     "DINOv2-patch(final)": ("dinov2g", "patches"), "AnyLoc-patch(L31 value)": ("dinov2g", "value"),
     "IJEPA-patch(final)": ("ijepa", "patches"),
     "LeJEPA-patch(final)": ("lejepa", "patches"), "VISReg-patch(final)": ("visreg", "patches"),
     "LeJEPA300-patch(final)": ("lejepa_ep300", "patches"), "VISReg300-patch(final)": ("visreg_ep300", "patches"),
+    "SALAD-patch(final)": ("salad", "patches"), "DINOv2B-patch(final)": ("dinov2b", "patches"),
 }
 
 
