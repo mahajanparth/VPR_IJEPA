@@ -13,7 +13,7 @@ from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
 MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_proj", "visreg_proj", "lejepa_ep300", "visreg_ep300",
-          "salad", "dinov2b"]
+          "salad", "megaloc", "dinov2b"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
@@ -28,6 +28,8 @@ GLOBAL_NAMES = {
     # SALAD (DINOv2-B/14 fine-tuned for VPR + optimal-transport aggregation) and the plain DINOv2-B it starts from
     "SALAD": ("salad", "salad"), "SALAD-global": ("salad", "salad_glob"), "SALAD-clusters": ("salad", "salad_clu"),
     "SALAD-CLS": ("salad", "cls"), "DINOv2B-CLS": ("dinov2b", "cls"), "DINOv2B-mean": ("dinov2b", "mean"),
+    # MegaLoc: SALAD-style aggregator trained on several VPR datasets; "pre" = 16,640-d before its linear layer
+    "MegaLoc": ("megaloc", "megaloc"), "MegaLoc-pre": ("megaloc", "megaloc_pre"), "MegaLoc-CLS": ("megaloc", "cls"),
 }
 PATCH_NAMES = {
     "DINOv2-patch(final)": ("dinov2g", "patches"), "AnyLoc-patch(L31 value)": ("dinov2g", "value"),
@@ -35,6 +37,7 @@ PATCH_NAMES = {
     "LeJEPA-patch(final)": ("lejepa", "patches"), "VISReg-patch(final)": ("visreg", "patches"),
     "LeJEPA300-patch(final)": ("lejepa_ep300", "patches"), "VISReg300-patch(final)": ("visreg_ep300", "patches"),
     "SALAD-patch(final)": ("salad", "patches"), "DINOv2B-patch(final)": ("dinov2b", "patches"),
+    "MegaLoc-patch(final)": ("megaloc", "patches"),
 }
 
 
