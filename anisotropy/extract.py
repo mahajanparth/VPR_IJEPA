@@ -34,7 +34,7 @@ def _resize(img_u8, size):
                          antialias=True, align_corners=False)[0]
 
 
-def preprocess(imgs, angle=None):
+def preprocess(imgs, angle=None, res=RES):
     """List of uint8 [3,H,W] cuda tensors -> normalized half batch [B,3,224,224].
 
     angle=None: squash-resize the full image to 224 (main pipeline).
@@ -43,23 +43,23 @@ def preprocess(imgs, angle=None):
                 region and never sees black corners.
     """
     if angle is None:
-        x = torch.stack([_resize(im, RES) for im in imgs])
+        x = torch.stack([_resize(im, res) for im in imgs])
     else:
-        big = math.ceil(RES * math.sqrt(2))
+        big = math.ceil(res * math.sqrt(2))
         x = torch.stack([_resize(im, big) for im in imgs])
         if angle % 360:
             x = rotate(x, angle, interpolation=InterpolationMode.BILINEAR)
-        o = (big - RES) // 2
-        x = x[..., o:o + RES, o:o + RES]
+        o = (big - res) // 2
+        x = x[..., o:o + res, o:o + res]
     x = (x / 255.0 - MEAN) / STD
     return x.half()
 
 
-def image_batches(paths, bs=64, angle=None, desc=None):
+def image_batches(paths, bs=64, angle=None, desc=None, res=RES):
     for i in tqdm(range(0, len(paths), bs), desc=desc, leave=False):
         data = [read_file(p) for p in paths[i:i + bs]]
         imgs = decode_jpeg(data, mode=ImageReadMode.RGB, device="cuda")
-        yield preprocess(imgs, angle)
+        yield preprocess(imgs, angle, res)
 
 
 def fit_anyloc_vocab(model, db_paths, seed=0):
