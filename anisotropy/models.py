@@ -146,8 +146,46 @@ class SALAD(torch.nn.Module):
         return {"cls": cls, "patches": patches, "salad": d, "salad_glob": d[:, :256], "salad_clu": d[:, 256:]}
 
 
+MEGALOC_REPO = Path(__file__).resolve().parent.parent / "third_party" / "MegaLoc"  # git clone gmberton/MegaLoc (MIT)
+
+
+class MegaLoc(torch.nn.Module):
+    """MegaLoc (Berton & Masone, 2025): DINOv2 ViT-B/14 + a SALAD-style optimal-transport aggregator
+    (64 clusters x 256 + 256-d token = 16,640-d), trained on several VPR datasets at once, then a learned
+    linear layer to 8,448-d and L2 normalization. Model code is imported from the official repo (not vendored);
+    weights from the Hugging Face repo gberton/MegaLoc. Returns `megaloc` [B,8448] (the published descriptor),
+    `megaloc_pre` [B,16640] (the aggregator output before the linear layer), and the fine-tuned backbone's
+    `cls` [B,768] and `patches` [B,256,768]."""
+    name = "megaloc"
+
+    def __init__(self):
+        super().__init__()
+        import importlib.util
+
+        from huggingface_hub import hf_hub_download
+        from safetensors.torch import load_file
+        spec = importlib.util.spec_from_file_location("megaloc_model", MEGALOC_REPO / "megaloc_model.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.m = mod.MegaLoc()
+        self.m.load_state_dict(load_file(hf_hub_download("gberton/MegaLoc", "model.safetensors")), strict=True)
+        self.eval()
+
+    @torch.no_grad()
+    def forward(self, x):
+        fmap, cls = self.m.backbone(x)  # [B,768,H/14,W/14], [B,768]
+        pre = self.m.aggregator.agg((fmap.float(), cls.float()))  # OT aggregation in fp32
+        d = F.normalize(self.m.aggregator.linear(pre), dim=-1)
+        return {"cls": cls, "patches": fmap.flatten(2).transpose(1, 2), "megaloc": d.to(cls.dtype),
+                "megaloc_pre": pre.to(cls.dtype)}
+
+
 def build(name):
-    """dinov2g | dinov2b | salad | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
+    """dinov2g | dinov2b | salad | megaloc | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
+    if name == "megaloc":
+        m = MegaLoc().cuda().half()
+        m.m.aggregator.float()  # aggregator + linear layer stay fp32
+        return m
     if name.split("_")[0] in ("lejepa", "visreg"):
         return SSLViT(name).cuda().half()
     if name == "salad":
@@ -164,7 +202,7 @@ def global_descriptors(feats):
         out["cls"] = feats["cls"].float()
     out["mean"] = feats["patches"].float().mean(1)
     out["gem"] = gem(feats["patches"])
-    for k in ("salad", "salad_glob", "salad_clu"):  # aggregator outputs computed inside the model
+    for k in ("salad", "salad_glob", "salad_clu", "megaloc", "megaloc_pre"):  # aggregator outputs from the model
         if k in feats:
             out[k] = feats[k].float()
     return {k: F.normalize(v, dim=-1) for k, v in out.items()}
