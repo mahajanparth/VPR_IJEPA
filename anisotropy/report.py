@@ -18,7 +18,9 @@ VIOLET = "#6250d6"  # slot 6: SALAD (DINOv2-B fine-tuned for VPR)
 GREEN = "#008300"  # slot 7: MegaLoc (SALAD-style, trained on several VPR datasets)
 STYLE = {
     "DINOv2-CLS": (BLUE, "-"), "DINOv2-GeM": (BLUE, "--"), "DINOv2-mean": (BLUE, ":"),
-    "AnyLoc-VLAD": (ORANGE, "-"), "IJEPA-mean": (AQUA, "-"), "IJEPA-GeM": (AQUA, "--"),
+    "AnyLoc-VLAD": (ORANGE, "-"), "AnyLoc-L31-GeM": (ORANGE, "--"), "AnyLoc-L31-mean": (ORANGE, ":"),
+    "DINOv2-L31-vCLS": (BLUE, "-."), "DINOv2-L31-CLS": (BLUE, (0, (3, 1, 1, 1))),
+    "IJEPA-mean": (AQUA, "-"), "IJEPA-GeM": (AQUA, "--"),
     "LeJEPA-CLS": (YELLOW, "-"), "LeJEPA-mean": (YELLOW, ":"), "VISReg-CLS": (MAGENTA, "-"), "VISReg-mean": (MAGENTA, ":"),
     "LeJEPA-proj": (YELLOW, "--"), "VISReg-proj": (MAGENTA, "--"),  # 128-d projector output (dashed)
     # same models after 300 epochs: same hue, dash-dot (CLS) / loose dots (mean)
