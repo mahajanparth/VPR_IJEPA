@@ -39,6 +39,7 @@ DESCRIPTORS = [  # (label, feature file, key)
     ("LeJEPA CLS", "lejepa", "cls"), ("VISReg CLS", "visreg", "cls"),
     ("LeJEPA projector", "lejepa_proj", "cls"), ("VISReg projector", "visreg_proj", "cls"),
     ("LeJEPA CLS, 300 ep", "lejepa_ep300", "cls"), ("VISReg CLS, 300 ep", "visreg_ep300", "cls"),
+    ("SALAD", "salad", "salad"), ("DINOv2-B CLS", "dinov2b", "cls"),
 ]
 N_PER_SPLIT = 1500
 SEQ = LinearSegmentedColormap.from_list("route", ["#86b6ef", "#3987e5", "#256abf", "#184f95", "#0d366b"])
