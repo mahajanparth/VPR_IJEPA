@@ -180,33 +180,87 @@ def eff_rank(x):
 
 
 # ---------------------------------------------------------------- train
-def train(method, epochs, bs=256, lr=1e-3, wd=0.05, warmup=5, proj_dim=128, seed=0):
+def lr_factor(step, seg):
+    """One schedule segment: linear warmup to `peak`, then cosine down to 1e-3 * peak."""
+    s0, s1, peak, wu = seg
+    t = step - s0
+    if t < wu:
+        return peak * (t + 1) / wu
+    return peak * (1e-3 + (1 - 1e-3) * 0.5 * (1 + math.cos(math.pi * (t - wu) / max(1, s1 - s0 - wu))))
+
+
+@torch.no_grad()
+def eval_ranks(net, probe):
+    """Effective rank of CLS embeddings / projections on a fixed, un-augmented image set."""
+    net.eval()
+    e = []
+    for i in range(0, probe.shape[0], 512):
+        x = F.interpolate(probe[i:i + 512].float() / 255, size=(GLOBAL, GLOBAL), mode="bilinear", antialias=True)
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            e.append(net.backbone((x - MEAN) / STD).float())
+    e = torch.cat(e)
+    net.train()
+    return eff_rank(e), eff_rank(net.proj(e))
+
+
+def train(method, epochs, bs=256, lr=1e-3, wd=0.05, warmup=5, proj_dim=128, seed=0,
+          target=None, extend=50, restart_lr=3e-4, n_probe=4096, tag="", cls_reg=0.0):
+    """Train for `epochs` (one warmup + cosine schedule), then add warm-restart rounds of `extend`
+    epochs (peak lr `restart_lr`) until `target` epochs. The probe-set effective ranks are recorded
+    at the end of every round in ckpt["rounds"]. cls_reg > 0 also applies the regularizer to the
+    backbone CLS embeddings (the retrieval descriptor): reg = reg(proj) + cls_reg * reg(cls)."""
+    target = target or epochs
     torch.manual_seed(seed)
-    ckpt = WEIGHTS / f"ssl_{method}.pth"
+    ckpt = WEIGHTS / f"ssl_{method}{'_' + tag if tag else ''}.pth"
     imgs = load_train_images()
     n = imgs.shape[0]
-    steps_per_epoch = n // bs
+    probe = imgs[torch.randperm(n, generator=torch.Generator().manual_seed(1))[:n_probe].cuda()]
+    spe = n // bs
     net = Net(proj_dim).cuda()
     reg = (SIGReg() if method == "lejepa" else VISReg()).cuda()
     lam = LAMBDA[method]
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=wd)
-    total = epochs * steps_per_epoch
-    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: (s + 1) / (warmup * steps_per_epoch)
-                                              if s < warmup * steps_per_epoch else
-                                              1e-3 + (1 - 1e-3) * 0.5 * (1 + math.cos(
-                                                  math.pi * (s - warmup * steps_per_epoch) /
-                                                  max(1, total - warmup * steps_per_epoch))))
-    start, log = 0, []
+    segs = [(0, epochs * spe, lr, warmup * spe)]
+    start, log, rounds = 0, [], []
     if ckpt.exists():
         st = torch.load(ckpt, map_location="cuda")
-        net.load_state_dict(st["net"]); opt.load_state_dict(st["opt"]); sched.load_state_dict(st["sched"])
+        net.load_state_dict(st["net"]); opt.load_state_dict(st["opt"])
         start, log = st["epoch"], st["log"]
+        segs, rounds = st.get("segs", segs), st.get("rounds", [])
+        segs = [g for g in segs if g[0] < max(target, start) * spe]  # drop planned rounds past target
         print(f"resumed {method} at epoch {start}")
-    for ep in range(start, epochs):
+
+    def save(ep):
+        WEIGHTS.mkdir(exist_ok=True)
+        torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "segs": segs, "rounds": rounds,
+                    "epoch": ep, "log": log, "method": method, "lambda": lam}, ckpt)
+
+    def end_round(ep):
+        """Score the finished segment; return True if another round should be added."""
+        if not rounds or rounds[-1]["epoch"] < ep:
+            re, rp = eval_ranks(net, probe)
+            rounds.append({"epoch": ep, "rank_emb": re, "rank_proj": rp, "loss": log[-1]["loss"] if log else None})
+            print({"round_end": ep, "rank_emb": round(re, 2), "rank_proj": round(rp, 2)}, flush=True)
+        return ep < target
+
+    ep = start
+    while True:
+        end_ep = segs[-1][1] // spe
+        if ep >= end_ep:
+            if end_round(ep):
+                segs.append((ep * spe, (ep + extend) * spe, restart_lr, 2 * spe))
+                print(f"extending {method} to epoch {ep + extend} (restart lr {restart_lr})", flush=True)
+                save(ep)
+                continue
+            save(ep)
+            break
         net.train()
         perm = torch.randperm(n, device="cuda")
-        t0, agg = time.time(), torch.zeros(3, device="cuda")
-        for it in range(steps_per_epoch):
+        t0, agg = time.time(), torch.zeros(4, device="cuda")
+        for it in range(spe):
+            cur = lr_factor(ep * spe + it, segs[-1])
+            for g in opt.param_groups:
+                g["lr"] = cur
             x = imgs[perm[it * bs:(it + 1) * bs]]
             views = [augment(x, GLOBAL, (0.3, 1.0)) for _ in range(N_GLOBAL)] + \
                     [augment(x, LOCAL, (0.05, 0.3)) for _ in range(N_LOCAL)]
@@ -214,31 +268,39 @@ def train(method, epochs, bs=256, lr=1e-3, wd=0.05, warmup=5, proj_dim=128, seed
                 emb, proj = net(views)
             proj = proj.float()
             inv = (proj - proj[:N_GLOBAL].mean(0, keepdim=True)).square().mean()
-            r = reg(proj)
+            r_cls = reg(emb.float()) if cls_reg else torch.zeros((), device="cuda")
+            r = reg(proj) + cls_reg * r_cls
             loss = (1 - lam) * inv + lam * r
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
-            sched.step()
-            agg += torch.stack([loss.detach(), inv.detach(), r.detach()])
-        agg = (agg / steps_per_epoch).tolist()
-        rec = {"epoch": ep + 1, "loss": agg[0], "inv": agg[1], "reg": agg[2],
-               "eff_rank_emb": eff_rank(emb[0]), "eff_rank_proj": eff_rank(proj[0]),
-               "lr": sched.get_last_lr()[0], "sec": time.time() - t0}
+            agg += torch.stack([loss.detach(), inv.detach(), r.detach(), r_cls.detach()])
+        ep += 1
+        agg = (agg / spe).tolist()
+        rec = {"epoch": ep, "loss": agg[0], "inv": agg[1], "reg": agg[2], "reg_cls": agg[3],
+               "eff_rank_emb": eff_rank(emb[0].detach()), "eff_rank_proj": eff_rank(proj[0].detach()),
+               "lr": cur, "sec": time.time() - t0}
+        if ep % 5 == 0:
+            rec["probe_rank_emb"], rec["probe_rank_proj"] = eval_ranks(net, probe)
         log.append(rec)
         print({k: round(v, 4) if isinstance(v, float) else v for k, v in rec.items()}, flush=True)
         if not math.isfinite(agg[0]):
             raise RuntimeError("loss diverged")
-        WEIGHTS.mkdir(exist_ok=True)
-        torch.save({"net": net.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
-                    "epoch": ep + 1, "log": log, "method": method, "lambda": lam}, ckpt)
+        save(ep)
     return ckpt
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--method", choices=["lejepa", "visreg"], required=True)
-    ap.add_argument("--epochs", type=int, default=100)
+    ap.add_argument("--epochs", type=int, default=100, help="length of the first warmup + cosine schedule")
+    ap.add_argument("--target", type=int, default=None,
+                    help="continue past --epochs with warm-restart rounds of --extend epochs up to this epoch")
+    ap.add_argument("--extend", type=int, default=50)
+    ap.add_argument("--restart-lr", type=float, default=3e-4)
     ap.add_argument("--bs", type=int, default=256)
+    ap.add_argument("--tag", default="", help="checkpoint weights/ssl_<method>_<tag>.pth")
+    ap.add_argument("--cls-reg", type=float, default=0.0,
+                    help="weight of the same regularizer on the backbone CLS embedding (0 = projector only)")
     a = ap.parse_args()
-    train(a.method, a.epochs, a.bs)
+    train(a.method, a.epochs, a.bs, target=a.target, extend=a.extend, restart_lr=a.restart_lr, tag=a.tag, cls_reg=a.cls_reg)
