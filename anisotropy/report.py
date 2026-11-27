@@ -26,21 +26,21 @@ STYLE = {
     "VISReg300-CLS": (MAGENTA, "-."), "VISReg300-mean": (MAGENTA, (0, (1, 3))),
     "SALAD": (VIOLET, "-"), "SALAD-global": (VIOLET, ":"), "SALAD-clusters": (VIOLET, "--"),
     "SALAD-CLS": (VIOLET, "-."),
+    "MegaLoc": (GREEN, "-"), "MegaLoc-pre": (GREEN, "--"), "MegaLoc-CLS": (GREEN, "-."),
     # plain DINOv2-B/14 (SALAD's starting point): DINOv2 blue, long dashes
     "DINOv2B-CLS": (BLUE, (0, (8, 2))), "DINOv2B-mean": (BLUE, (0, (8, 2, 1, 2))),
-    "MegaLoc": (GREEN, "-"), "MegaLoc-pre": (GREEN, "--"), "MegaLoc-CLS": (GREEN, "-."),
-            "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
-            "lejepa": {"cls": "LeJEPA-CLS", "mean": "LeJEPA-mean"},
 }
 ROT_KEYS = {"dinov2g": {"cls": "DINOv2-CLS", "gem": "DINOv2-GeM", "anyloc": "AnyLoc-VLAD"},
+            "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
+            "lejepa": {"cls": "LeJEPA-CLS", "mean": "LeJEPA-mean"},
             "visreg": {"cls": "VISReg-CLS", "mean": "VISReg-mean"},
             "lejepa_proj": {"cls": "LeJEPA-proj"}, "visreg_proj": {"cls": "VISReg-proj"},
             "lejepa_ep300": {"cls": "LeJEPA300-CLS", "mean": "LeJEPA300-mean"},
             "visreg_ep300": {"cls": "VISReg300-CLS", "mean": "VISReg300-mean"},
             "salad": {"salad": "SALAD", "salad_glob": "SALAD-global", "salad_clu": "SALAD-clusters", "cls": "SALAD-CLS"},
+            "megaloc": {"megaloc": "MegaLoc", "megaloc_pre": "MegaLoc-pre", "cls": "MegaLoc-CLS"},
             "dinov2b": {"cls": "DINOv2B-CLS", "mean": "DINOv2B-mean"}}
 
-            "megaloc": {"megaloc": "MegaLoc", "megaloc_pre": "MegaLoc-pre", "cls": "MegaLoc-CLS"},
 plt.rcParams.update({
     "figure.facecolor": "#fcfcfb", "axes.facecolor": "#fcfcfb", "axes.edgecolor": "#c3c2b7",
     "axes.labelcolor": "#52514e", "xtick.color": "#52514e", "ytick.color": "#52514e",
