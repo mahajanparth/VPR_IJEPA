@@ -13,12 +13,15 @@ from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
 MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_proj", "visreg_proj", "lejepa_ep300", "visreg_ep300",
-          "salad", "megaloc", "dinov2b"]
+          "dinov2g_l31", "salad", "megaloc", "dinov2b"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
     "DINOv2-CLS": ("dinov2g", "cls"), "DINOv2-GeM": ("dinov2g", "gem"), "DINOv2-mean": ("dinov2g", "mean"),
     "AnyLoc-VLAD": ("dinov2g", "anyloc"),
+    # AnyLoc's layer 31 pooled simply (anisotropy/layer31.py): value-facet GeM / mean, value-facet CLS, block CLS
+    "AnyLoc-L31-GeM": ("dinov2g_l31", "gem"), "AnyLoc-L31-mean": ("dinov2g_l31", "mean"),
+    "DINOv2-L31-vCLS": ("dinov2g_l31", "vcls"), "DINOv2-L31-CLS": ("dinov2g_l31", "cls"),
     "IJEPA-mean": ("ijepa", "mean"), "IJEPA-GeM": ("ijepa", "gem"),
     "LeJEPA-CLS": ("lejepa", "cls"), "LeJEPA-mean": ("lejepa", "mean"),
     "VISReg-CLS": ("visreg", "cls"), "VISReg-mean": ("visreg", "mean"),
