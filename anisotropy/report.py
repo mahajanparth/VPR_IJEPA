@@ -14,6 +14,7 @@ DATASETS = ["st_lucia", "nordland", "eynsham"]
 # Fixed categorical order (reference palette slots 1-5): colour = model family, dash = variant.
 BLUE, ORANGE, AQUA, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8984"
 YELLOW, MAGENTA = "#eda100", "#e87ba4"  # slots 4-5: the ViT-S/8 trained here
+VIOLET = "#6250d6"  # slot 6: SALAD (DINOv2-B fine-tuned for VPR)
 STYLE = {
     "DINOv2-CLS": (BLUE, "-"), "DINOv2-GeM": (BLUE, "--"), "DINOv2-mean": (BLUE, ":"),
     "AnyLoc-VLAD": (ORANGE, "-"), "IJEPA-mean": (AQUA, "-"), "IJEPA-GeM": (AQUA, "--"),
@@ -24,12 +25,18 @@ STYLE = {
     "VISReg300-CLS": (MAGENTA, "-."), "VISReg300-mean": (MAGENTA, (0, (1, 3))),
 }
 ROT_KEYS = {"dinov2g": {"cls": "DINOv2-CLS", "gem": "DINOv2-GeM", "anyloc": "AnyLoc-VLAD"},
+    "SALAD": (VIOLET, "-"), "SALAD-global": (VIOLET, ":"), "SALAD-clusters": (VIOLET, "--"),
+    "SALAD-CLS": (VIOLET, "-."),
+    # plain DINOv2-B/14 (SALAD's starting point): DINOv2 blue, long dashes
+    "DINOv2B-CLS": (BLUE, (0, (8, 2))), "DINOv2B-mean": (BLUE, (0, (8, 2, 1, 2))),
             "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
             "lejepa": {"cls": "LeJEPA-CLS", "mean": "LeJEPA-mean"},
             "visreg": {"cls": "VISReg-CLS", "mean": "VISReg-mean"},
             "lejepa_proj": {"cls": "LeJEPA-proj"}, "visreg_proj": {"cls": "VISReg-proj"},
             "lejepa_ep300": {"cls": "LeJEPA300-CLS", "mean": "LeJEPA300-mean"},
-            "visreg_ep300": {"cls": "VISReg300-CLS", "mean": "VISReg300-mean"}}
+            "visreg_ep300": {"cls": "VISReg300-CLS", "mean": "VISReg300-mean"},
+            "salad": {"salad": "SALAD", "salad_glob": "SALAD-global", "salad_clu": "SALAD-clusters", "cls": "SALAD-CLS"},
+            "dinov2b": {"cls": "DINOv2B-CLS", "mean": "DINOv2B-mean"}}
 
 plt.rcParams.update({
     "figure.facecolor": "#fcfcfb", "axes.facecolor": "#fcfcfb", "axes.edgecolor": "#c3c2b7",
@@ -113,7 +120,8 @@ def fig_spatial(an, rot):
     rows = [("DINOv2-patch(final)", "dinov2g", "patches"), ("AnyLoc-patch(L31 value)", "dinov2g", "value"),
             ("IJEPA-patch(final)", "ijepa", "patches"), ("LeJEPA-patch(final)", "lejepa", "patches"),
             ("VISReg-patch(final)", "visreg", "patches"), ("LeJEPA300-patch(final)", "lejepa_ep300", "patches"),
-            ("VISReg300-patch(final)", "visreg_ep300", "patches")]
+            ("VISReg300-patch(final)", "visreg_ep300", "patches"), ("SALAD-patch(final)", "salad", "patches"),
+            ("DINOv2B-patch(final)", "dinov2b", "patches")]
     rows = [r for r in rows if ("st_lucia", r[1]) in rot and r[0] in an["B_spatial"]]
     fig, axs = plt.subplots(len(rows), 3, figsize=(10, 2.9 * len(rows)), layout="constrained")
     for i, (name, m, tok) in enumerate(rows):
@@ -284,7 +292,8 @@ def main():
     tok_name = {("dinov2g", "patches"): "DINOv2-patch(final)", ("dinov2g", "value"): "AnyLoc-patch(L31 value)",
                 ("ijepa", "patches"): "IJEPA-patch(final)", ("lejepa", "patches"): "LeJEPA-patch(final)",
                 ("visreg", "patches"): "VISReg-patch(final)", ("lejepa_ep300", "patches"): "LeJEPA300-patch(final)",
-                ("visreg_ep300", "patches"): "VISReg300-patch(final)"}
+                ("visreg_ep300", "patches"): "VISReg300-patch(final)", ("salad", "patches"): "SALAD-patch(final)",
+                ("dinov2b", "patches"): "DINOv2B-patch(final)"}
     for (d, m), r in rot.items():
         for tok, per in r["spatial"].items():
             if (m, tok) not in tok_name:  # *_proj models share the backbone's patch tokens: already listed
