@@ -92,11 +92,69 @@ class SSLViT(torch.nn.Module):
         return {"cls": cls, "patches": t[:, 1:]}
 
 
+class DinoV2B(torch.nn.Module):
+    """Plain DINOv2 ViT-B/14: the backbone SALAD starts from, before any place-recognition training."""
+    name = "dinov2b"
+
+    def __init__(self):
+        super().__init__()
+        self.m = torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14").eval()
+
+    @torch.no_grad()
+    def forward(self, x):
+        out = self.m.forward_features(x)
+        return {"cls": out["x_norm_clstoken"], "patches": out["x_norm_patchtokens"]}
+
+
+SALAD_REPO = Path(__file__).resolve().parent.parent / "third_party" / "salad"  # git clone serizba/salad (GPL-3)
+SALAD_CKPT = "https://github.com/serizba/salad/releases/download/v1.0.0/dino_salad.ckpt"
+
+
+class SALAD(torch.nn.Module):
+    """SALAD (Izquierdo & Civera, CVPR 2024): DINOv2 ViT-B/14 with its last 4 blocks fine-tuned on GSV-Cities,
+    plus an optimal-transport aggregator. The aggregator class is imported from the official repo, which is
+    not vendored here; the backbone pass replicates its DINOv2 wrapper (all blocks, then the final norm).
+    Returns `salad` [B,8448] = [256-d scene token | 64 clusters x 128] (L2-normalized), its two parts
+    `salad_glob` / `salad_clu`, and the fine-tuned backbone's `cls` [B,768] and `patches` [B,256,768]."""
+    name = "salad"
+
+    def __init__(self):
+        super().__init__()
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("salad_agg", SALAD_REPO / "models/aggregators/salad.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.m = torch.hub.load("facebookresearch/dinov2", "dinov2_vitb14")
+        self.agg = mod.SALAD(num_channels=768, num_clusters=64, cluster_dim=128, token_dim=256)
+        sd = torch.hub.load_state_dict_from_url(SALAD_CKPT, map_location="cpu")
+        self.m.load_state_dict({k.removeprefix("backbone.model."): v for k, v in sd.items()
+                                if k.startswith("backbone.model.")}, strict=True)
+        self.agg.load_state_dict({k.removeprefix("aggregator."): v for k, v in sd.items()
+                                  if k.startswith("aggregator.")}, strict=True)
+        self.eval()
+
+    @torch.no_grad()
+    def forward(self, x):
+        b, _, h, w = x.shape
+        t = self.m.prepare_tokens_with_masks(x)
+        for blk in self.m.blocks:
+            t = blk(t)
+        t = self.m.norm(t)
+        cls, patches = t[:, 0], t[:, 1:]
+        fmap = patches.reshape(b, h // 14, w // 14, -1).permute(0, 3, 1, 2)
+        d = self.agg((fmap.float(), cls.float())).to(cls.dtype)  # Sinkhorn in fp32
+        return {"cls": cls, "patches": patches, "salad": d, "salad_glob": d[:, :256], "salad_clu": d[:, 256:]}
+
+
 def build(name):
-    """dinov2g | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
+    """dinov2g | dinov2b | salad | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
     if name.split("_")[0] in ("lejepa", "visreg"):
         return SSLViT(name).cuda().half()
-    return {"dinov2g": DinoV2G, "ijepa": IJEPA}[name]().cuda().half()
+    if name == "salad":
+        m = SALAD().cuda().half()
+        m.agg.float()  # aggregator stays fp32
+        return m
+    return {"dinov2g": DinoV2G, "dinov2b": DinoV2B, "ijepa": IJEPA}[name]().cuda().half()
 
 
 def global_descriptors(feats):
@@ -106,4 +164,7 @@ def global_descriptors(feats):
         out["cls"] = feats["cls"].float()
     out["mean"] = feats["patches"].float().mean(1)
     out["gem"] = gem(feats["patches"])
+    for k in ("salad", "salad_glob", "salad_clu"):  # aggregator outputs computed inside the model
+        if k in feats:
+            out[k] = feats[k].float()
     return {k: F.normalize(v, dim=-1) for k, v in out.items()}
