@@ -16,6 +16,7 @@ BLUE, ORANGE, AQUA, GRAY = "#2a78d6", "#eb6834", "#1baf7a", "#8a8984"
 YELLOW, MAGENTA = "#eda100", "#e87ba4"  # slots 4-5: the ViT-S/8 trained here
 VIOLET = "#6250d6"  # slot 6: SALAD (DINOv2-B fine-tuned for VPR)
 GREEN = "#008300"  # slot 7: MegaLoc (SALAD-style, trained on several VPR datasets)
+RED = "#ec4647"  # slot 8 (reference palette): DINOv3 ViT-B/16 and ViT-L/16
 STYLE = {
     "DINOv2-CLS": (BLUE, "-"), "DINOv2-GeM": (BLUE, "--"), "DINOv2-mean": (BLUE, ":"),
     "AnyLoc-VLAD": (ORANGE, "-"), "AnyLoc-L31-GeM": (ORANGE, "--"), "AnyLoc-L31-mean": (ORANGE, ":"),
@@ -31,6 +32,15 @@ STYLE = {
     "MegaLoc": (GREEN, "-"), "MegaLoc-pre": (GREEN, "--"), "MegaLoc-CLS": (GREEN, "-."),
     # plain DINOv2-B/14 (SALAD's starting point): DINOv2 blue, long dashes
     "DINOv2B-CLS": (BLUE, (0, (8, 2))), "DINOv2B-mean": (BLUE, (0, (8, 2, 1, 2))),
+    # DINOv3: red; ViT-B solid family of dashes, ViT-L the long-dash family
+    "DINOv3B-CLS": (RED, "-"), "DINOv3B-mean": (RED, ":"), "DINOv3B-GeM": (RED, "--"), "DINOv3B-CLS+mean": (RED, "-."),
+    "DINOv3B-reg": (RED, (0, (1, 3))),
+    "DINOv3L-CLS": (RED, (0, (8, 2))), "DINOv3L-mean": (RED, (0, (8, 2, 1, 2))), "DINOv3L-GeM": (RED, (0, (12, 3))),
+    "DINOv3L-CLS+mean": (RED, (0, (8, 2, 1, 2, 1, 2))), "DINOv3L-reg": (RED, (0, (2, 4))),
+    # H+/16 and 7B/16: same hue, the dense-dot / dash-dot-dot families
+    **{f"DINOv3{v}-{n}": (RED, ls) for v, base in (("H", (0, (4, 1))), ("7B", (0, (6, 1, 1, 1, 1, 1))))
+       for n, ls in (("CLS", base), ("mean", (0, (1, 1))), ("GeM", (0, (3, 1, 1, 1))), ("CLS+mean", (0, (5, 1, 1, 1))),
+                     ("reg", (0, (1, 2))))},
 }
 ROT_KEYS = {"dinov2g": {"cls": "DINOv2-CLS", "gem": "DINOv2-GeM", "anyloc": "AnyLoc-VLAD"},
             "ijepa": {"mean": "IJEPA-mean", "gem": "IJEPA-GeM"},
