@@ -106,6 +106,57 @@ class DinoV2B(torch.nn.Module):
         return {"cls": out["x_norm_clstoken"], "patches": out["x_norm_patchtokens"]}
 
 
+class DINOv3(torch.nn.Module):
+    """DINOv3 ViT-B/16, L/16, H+/16 or 7B/16 (LVD-1689M weights, the ungated timm mirrors). Runs at `res` = 256 px, so the
+    patch grid is 16 x 16 like every other model here (extract.py reads `res`). Kept in fp32: its register tokens
+    reach ~1,800x the patch norm (Experiment L), which would overflow fp16 inside LayerNorm. Returns, all after the
+    final norm: `cls` [B,D], `patches` [B,256,D], `registers` [B,4,D], and `mid` [B,256,D] = the patch tokens of
+    block 2/3 * depth (residual stream) passed through the final norm."""
+    TIMM = {"dinov3b": "vit_base_patch16_dinov3.lvd1689m", "dinov3l": "vit_large_patch16_dinov3.lvd1689m",
+            "dinov3h": "vit_huge_plus_patch16_dinov3.lvd1689m", "dinov3_7b": "vit_7b_patch16_dinov3.lvd1689m"}
+    res = 256
+
+    def __init__(self, name):
+        super().__init__()
+        self.name = name
+        self.dtype = torch.bfloat16 if name == "dinov3_7b" else torch.float32
+        self.bs = 16 if name == "dinov3_7b" else 64
+        self.m = (self._load_bf16(self.TIMM[name]) if self.dtype == torch.bfloat16
+                  else timm.create_model(self.TIMM[name], pretrained=True)).eval()
+        self.npt = self.m.num_prefix_tokens  # 1 CLS + 4 registers
+        self.mid_block = 2 * len(self.m.blocks) // 3 - 1  # 0-based: block 8 of 12, 16 of 24, 21 of 32, 26 of 40
+        self._mid = None
+        self.m.blocks[self.mid_block].register_forward_hook(lambda mod, inp, out: setattr(self, "_mid", out))
+
+    @torch.no_grad()
+    def forward(self, x):
+        t = self.m.forward_features(x.to(self.dtype)).float()
+        mid = self.m.norm(self._mid)[:, self.npt:].float()
+        return {"cls": t[:, 0], "registers": t[:, 1:self.npt], "patches": t[:, self.npt:], "mid": mid}
+
+    @staticmethod
+    def _load_bf16(timm_name):
+        """ViT-7B: 6.7B params are 27 GB in fp32, more than the free RAM or GPU, so build the model directly in
+        bf16 (13.4 GB) and copy the fp32 checkpoint in tensor by tensor. bf16 has fp32's exponent range, so the
+        high-norm registers do not overflow as they would in fp16."""
+        from huggingface_hub import hf_hub_download
+        from safetensors import safe_open
+        prev = torch.get_default_dtype()
+        torch.set_default_dtype(torch.bfloat16)
+        try:
+            m = timm.create_model(timm_name, pretrained=False)
+        finally:
+            torch.set_default_dtype(prev)
+        params = m.state_dict(keep_vars=True)
+        path = hf_hub_download(f"timm/{timm_name}", "model.safetensors")
+        with safe_open(path, framework="pt") as f:
+            missing = set(params) - set(f.keys())
+            assert not missing, missing
+            for k in f.keys():
+                params[k].data.copy_(f.get_tensor(k))
+        return m
+
+
 SALAD_REPO = Path(__file__).resolve().parent.parent / "third_party" / "salad"  # git clone serizba/salad (GPL-3)
 SALAD_CKPT = "https://github.com/serizba/salad/releases/download/v1.0.0/dino_salad.ckpt"
 
@@ -181,13 +232,15 @@ class MegaLoc(torch.nn.Module):
 
 
 def build(name):
-    """dinov2g | dinov2b | salad | megaloc | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
+    """dinov2g | dinov2b | dinov3b | dinov3l | salad | megaloc | ijepa | lejepa[_tag][_proj] | visreg[_tag][_proj]"""
     if name == "megaloc":
         m = MegaLoc().cuda().half()
         m.m.aggregator.float()  # aggregator + linear layer stay fp32
         return m
     if name.split("_")[0] in ("lejepa", "visreg"):
         return SSLViT(name).cuda().half()
+    if name in DINOv3.TIMM:
+        return DINOv3(name).cuda()  # fp32 (bf16 for 7B), see the class docstring
     if name == "salad":
         m = SALAD().cuda().half()
         m.agg.float()  # aggregator stays fp32
@@ -205,4 +258,7 @@ def global_descriptors(feats):
     for k in ("salad", "salad_glob", "salad_clu", "megaloc", "megaloc_pre"):  # aggregator outputs from the model
         if k in feats:
             out[k] = feats[k].float()
+    if "registers" in feats:  # DINOv3: mean register token, and CLS ⊕ mean (each half L2-normalized first)
+        out["reg"] = feats["registers"].float().mean(1)
+        out["cls_mean"] = torch.cat([F.normalize(out["cls"], dim=-1), F.normalize(out["mean"], dim=-1)], -1)
     return {k: F.normalize(v, dim=-1) for k, v in out.items()}
