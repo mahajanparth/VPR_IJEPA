@@ -7,12 +7,13 @@ Stored (fp16):
 """
 import argparse
 import math
+import os
 from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torchvision.io import ImageReadMode, decode_jpeg, read_file
+from torchvision.io import ImageReadMode, decode_image, decode_jpeg, read_file
 from torchvision.transforms import InterpolationMode
 from torchvision.transforms.v2.functional import rotate
 from tqdm import tqdm
@@ -21,10 +22,11 @@ from anisotropy.data import load_dataset
 from anisotropy.models import build, global_descriptors
 from anisotropy.vlad import VLAD, fit_vocabulary
 
-FEAT_DIR = Path(__file__).resolve().parent.parent / "features"
+# VPR_FEAT_DIR puts the cache elsewhere (the large drive datasets need ~150 GB)
+FEAT_DIR = Path(os.environ.get("VPR_FEAT_DIR", Path(__file__).resolve().parent.parent / "features"))
 RES = 224
-MEAN = torch.tensor([0.485, 0.456, 0.406], device="cuda").view(1, 3, 1, 1)
-STD = torch.tensor([0.229, 0.224, 0.225], device="cuda").view(1, 3, 1, 1)
+MEAN = torch.tensor([0.485, 0.456, 0.406], device="cuda" if torch.cuda.is_available() else "cpu").view(1, 3, 1, 1)
+STD = torch.tensor([0.229, 0.224, 0.225], device="cuda" if torch.cuda.is_available() else "cpu").view(1, 3, 1, 1)
 N_PATCH_SUBSET = 256
 VOCAB_IMAGES, VOCAB_PATCHES_PER_IMAGE = 600, 100
 
@@ -57,8 +59,11 @@ def preprocess(imgs, angle=None, res=RES):
 
 def image_batches(paths, bs=64, angle=None, desc=None, res=RES):
     for i in tqdm(range(0, len(paths), bs), desc=desc, leave=False):
-        data = [read_file(p) for p in paths[i:i + bs]]
-        imgs = decode_jpeg(data, mode=ImageReadMode.RGB, device="cuda")
+        batch = paths[i:i + bs]
+        if all(str(p).lower().endswith((".jpg", ".jpeg")) for p in batch):
+            imgs = decode_jpeg([read_file(p) for p in batch], mode=ImageReadMode.RGB, device="cuda")
+        else:  # PNG (AnyLoc datasets): nvjpeg can't decode it, so decode on the CPU
+            imgs = [decode_image(read_file(p), mode=ImageReadMode.RGB).cuda() for p in batch]
         yield preprocess(imgs, angle, res)
 
 
@@ -99,11 +104,14 @@ def extract(dataset, model_name, model=None, seed=0):
     sub = set(np.random.default_rng(seed).choice(len(ds.db.paths), min(N_PATCH_SUBSET, len(ds.db.paths)),
                                                  replace=False).tolist())
     globals_, patches, values, sub_idx = {}, [], [], []
-    bs = 64
-    for b, x in enumerate(image_batches(paths, bs, desc=f"{dataset}/{model_name}")):
+    bs = getattr(model, "bs", 64)  # 7B: smaller batches next to the other jobs on the GPU
+    res = getattr(model, "res", RES)  # DINOv3 (patch 16) runs at 256 px for the same 16 x 16 grid
+    for b, x in enumerate(image_batches(paths, bs, desc=f"{dataset}/{model_name}", res=res)):
         f = model(x)
-        for k, v in describe(model, f, vlad).items():
-            globals_.setdefault(k, []).append(v.half().cpu())
+        for k, v in describe(model, f, vlad).items():  # preallocated: no list + torch.cat copy (Pitts250k VLAD ~9 GB)
+            if k not in globals_:
+                globals_[k] = torch.empty(len(paths), v.shape[1], dtype=torch.half)
+            globals_[k][b * bs:b * bs + v.shape[0]] = v.half().cpu()
         rows = [j for j in range(x.shape[0]) if b * bs + j in sub]
         if rows:
             sub_idx += [b * bs + j for j in rows]
@@ -112,7 +120,7 @@ def extract(dataset, model_name, model=None, seed=0):
                 values.append(f["value"][rows].half().cpu())
 
     FEAT_DIR.mkdir(exist_ok=True)
-    blob = {"globals": {k: torch.cat(v) for k, v in globals_.items()},
+    blob = {"globals": globals_,
             "n_db": len(ds.db.paths), "patches": torch.cat(patches), "patch_idx": torch.tensor(sub_idx)}
     if values:
         blob["value"] = torch.cat(values)
