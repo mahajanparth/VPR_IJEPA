@@ -13,7 +13,7 @@ from anisotropy.rotation import FAR_M, RES_DIR
 
 DATASETS = ["st_lucia", "nordland", "eynsham"]
 MODELS = ["dinov2g", "ijepa", "lejepa", "visreg", "lejepa_proj", "visreg_proj", "lejepa_ep300", "visreg_ep300",
-          "dinov2g_l31", "salad", "megaloc", "dinov2b"]
+          "dinov2g_l31", "salad", "megaloc", "dinov2b", "dinov3b", "dinov3l", "dinov3h", "dinov3_7b"]
 N_TOKENS = 20_000
 # descriptor name used in the write-up -> (model file, key)
 GLOBAL_NAMES = {
@@ -33,6 +33,10 @@ GLOBAL_NAMES = {
     "SALAD-CLS": ("salad", "cls"), "DINOv2B-CLS": ("dinov2b", "cls"), "DINOv2B-mean": ("dinov2b", "mean"),
     # MegaLoc: SALAD-style aggregator trained on several VPR datasets; "pre" = 16,640-d before its linear layer
     "MegaLoc": ("megaloc", "megaloc"), "MegaLoc-pre": ("megaloc", "megaloc_pre"), "MegaLoc-CLS": ("megaloc", "cls"),
+    # DINOv3 ViT-B/16, L/16, H+/16 and 7B/16 at 256 px (registers; anisotropy/models.DINOv3): CLS, mean / GeM of the patches,
+    # CLS ⊕ mean (DINOv3's own global feature) and the mean of its 4 register tokens
+    **{f"DINOv3{s}-{n}": (m, k) for s, m in (("B", "dinov3b"), ("L", "dinov3l"), ("H", "dinov3h"), ("7B", "dinov3_7b"))
+       for n, k in (("CLS", "cls"), ("mean", "mean"), ("GeM", "gem"), ("CLS+mean", "cls_mean"), ("reg", "reg"))},
 }
 PATCH_NAMES = {
     "DINOv2-patch(final)": ("dinov2g", "patches"), "AnyLoc-patch(L31 value)": ("dinov2g", "value"),
@@ -41,6 +45,8 @@ PATCH_NAMES = {
     "LeJEPA300-patch(final)": ("lejepa_ep300", "patches"), "VISReg300-patch(final)": ("visreg_ep300", "patches"),
     "SALAD-patch(final)": ("salad", "patches"), "DINOv2B-patch(final)": ("dinov2b", "patches"),
     "MegaLoc-patch(final)": ("megaloc", "patches"),
+    "DINOv3B-patch(final)": ("dinov3b", "patches"), "DINOv3L-patch(final)": ("dinov3l", "patches"),
+    "DINOv3H-patch(final)": ("dinov3h", "patches"), "DINOv37B-patch(final)": ("dinov3_7b", "patches"),
 }
 
 
